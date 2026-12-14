@@ -86,3 +86,55 @@ function matches(x, all) {
         return why ? [{ id: y.id, company: y.company, role: y.role, stage: y.stage, why, rank: exact ? 3 : similar ? 2 : 1 }] : [];
     }).sort((a, b) => b.rank - a.rank);
 }
+function read(r) { return { id: r.id, rev: r.rev, ...JSON.parse(r.data) }; }
+const list = () => sql('select * from jobs order by rowid desc').map(read);
+function transaction(fn) { db.exec('begin immediate'); try {
+    const r = fn();
+    db.exec('commit');
+    return r;
+}
+catch (e) {
+    db.exec('rollback');
+    throw e;
+} }
+function save(o, importId = null) {
+    const prev = o.id ? sql('select * from jobs where id=?', o.id).map(read)[0] : null;
+    if (o.id)
+        requireOK(prev && prev.rev === o.rev, 'Record changed. Refresh first.');
+    const x = normalize({ ...prev, ...o }), id = o.id || importId || randomUUID();
+    if (prev?.stage === 'Assessment' && x.stage === 'Assessment done' && prev.review === x.review) {
+        x.review = '';
+        if (prev.next === x.next)
+            x.next = '';
+    }
+    const now = new Date().toISOString();
+    if (prev || !x.updated)
+        x.updated = now;
+    const data = JSON.stringify(x);
+    run('insert into jobs values(?,?,1) on conflict(id) do update set data=excluded.data,rev=rev+1', id, data);
+    run('insert into events values(?,?,?,?)', id, now, prev ? JSON.stringify(prev) : null, data);
+    return id;
+}
+function backup() {
+    const name = 'snapshot-' + Date.now() + '-' + randomUUID() + '.sqlite';
+    run('VACUUM INTO ?', path.join(dir, name));
+    return name;
+}
+function restore(name) {
+    requireOK(/^snapshot-[\w-]+\.sqlite$/.test(name) && fs.readdirSync(dir).includes(name) && !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
+    backup();
+    run('attach database ? as snap', path.join(dir, name));
+    try {
+        requireOK(sql('pragma snap.integrity_check')[0].integrity_check === 'ok' && sql('pragma snap.user_version')[0].user_version === 1);
+        transaction(() => {
+            for (const t of ['jobs', 'events', 'imports'])
+                db.exec('delete from ' + t + ';insert into ' + t + ' select * from snap.' + t);
+            for (const x of list())
+                normalize(x);
+        });
+    }
+    finally {
+        db.exec('detach database snap');
+    }
+    return 'Restored';
+}
