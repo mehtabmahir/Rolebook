@@ -35,7 +35,11 @@ Take a snapshot after checking totals. The database becomes authoritative. Ident
 
 ## Everyday use
 
-Use Cmd-K for global search. Archive has a separate listing. Check before applying searches all history including archives. Paste a URL or tab-separated rows. A matching posting may be a saved lead. Check its stage. Repeat employers alone do not mean prior submission. Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Completing an assessment clears its current reminder. Earlier details remain in history. Use Add task in the editor for independent follow-ups. Open Actions to complete them individually. Save view stores the search, stage, sort and page in SQLite. Type ID:001 in Check before applying to search across employers. Reload after CLI changes.
+Use Cmd-K for global search. Archive has a separate listing. Check before applying searches all history including archives without changing records. Enter a posting URL, employer and position, or employer and job ID in the labeled fields. For several URLs, expand Check several job URLs. Results explain the matching evidence and distinguish prior submissions from unsubmitted leads. Employer-only and ID-only matches need review. URL-only checks do not fetch job pages or infer employer/title details.
+
+Overview and Actions share one workflow queue: Saved and Verify leads, primary reminders, and unfinished additional tasks. Undated work needs attention; future-dated work appears under Upcoming. Archived records are excluded. Closed applications stop primary reminders, but independent unfinished tasks remain visible. The overview shows the first four actions and their full count; View all actions opens the same ordered list. The Needs attention table filter selects applications with at least one such action. The counter counts actions, so one application can contribute more than one. Review job opens a saved lead without implying submission; change its stage, schedule a review or archive it when appropriate. Completing an assessment clears its primary reminder and preserves independent tasks.
+
+Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Save view stores search, stage, sort and page in SQLite. The visible tracker checks for CLI updates every 15 seconds while no dialog or stage selector is active; it redraws only when the data changes. An open editor is preserved until you save or close it.
 
 ## Local assistant
 
@@ -43,6 +47,7 @@ Use JSON on standard input via a private file outside the source folder. Keep ou
 
     node app.js summary
     node app.js due
+    node app.js workflow
     node app.js search < query.json
     node app.js check < leads.json
     node app.js batch < batch.json
@@ -54,6 +59,8 @@ Use JSON on standard input via a private file outside the source folder. Keep ou
 Search takes {"q":"Sample"}. Check and batch take {"rows":[{"company":"Sample","role":"Designer","stage":"Saved","job":"001","key":"example-1"}]}. Give each distinct submission a unique stable key. Batch previews by default. Review the output, then include "apply" at the top level with the returned token to commit the same rows. For workbook import append the token as the second argument. An expired preview requires another review. Save takes {"id":"record-id","rev":1,"stage":"Interview"} with the latest revision from search. Save without an ID creates immediately. Export writes XLSX in the private folder.
 
 Suggested assistant instruction — Search and check all candidates first. Preview changes and report conflicts. Apply only explicitly confirmed submissions using stable keys. Never infer a submission from a saved lead. Verify totals. Keep private files and output outside the source tree.
+
+For approved AI-found opportunities, add stage Saved or Verify and leave Applied on blank. They automatically enter the review queue; set `next` to the review task and `review` to a future local date to schedule later. The `workflow` command returns the same action items and statuses used by the interface. `summary.attention` counts actions needing attention; `summary.due` and `due` count/list distinct applications containing those actions. Additional tasks are independent and completing one does not complete the application reminder.
 
 ## Reviewing assistant proposals
 

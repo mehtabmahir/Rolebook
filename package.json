@@ -4,7 +4,7 @@
   "description": "Local-first job application tracker with SQLite and Excel migration",
   "main": "app.js",
   "scripts": {
-    "test": "node matching-test.js && node request-test.js && node setup-test.js && node ui-test.js && node test.js",
+    "test": "node matching-test.js && node workflow-test.js && node request-test.js && node setup-test.js && node ui-test.js && node test.js",
     "start": "node start.js",
     "dev": "node app.js --demo",
     "build": "npm run typecheck && npm run lint && node build.js",

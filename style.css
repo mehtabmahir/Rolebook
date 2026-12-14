@@ -3,6 +3,13 @@ dialog [data-task] input{width:auto;min-width:0}dialog [data-task] input:first-c
 :focus-visible{outline:3px solid #328eb4;outline-offset:2px}
 .setup-link{display:block;color:#cbdbdb;font-size:12px;margin:20px 12px;text-underline-offset:3px}
 .small .setup-link{margin:16px 0;font-size:11px}
+.match-result{padding:16px 0;border-top:1px solid #dce1e5;margin-top:18px}
+.match-result h3{margin:0;overflow-wrap:anywhere;font-size:15px}
+.match-verdict{font-weight:650;color:inherit}
+.hint{font-size:12px}
+#history-check button{margin:12px 0}
+#history-check .grid{margin:12px 0}
+[data-workflow]>button:last-child{margin:8px 0 0;display:block}
 .compact td,.compact th{padding:5px 9px}
 .compact td select{padding:3px 6px}
 tr:hover td{background:#f4faf8}

@@ -27,7 +27,7 @@ try {
     assert.equal(call('batch', {...p,mapping:{7:'contact'}}).rows[0].x.contact,'=1+1');
     assert.equal(apply(p).add, 14);
     assert.equal(call('batch', p).add, 0);
-    assert.equal(call('due').length, 2);
+    assert.deepEqual(call('due').map(row=>row.stage).sort(), ['Applied','Assessment','Saved','Verify']);
     const row = call('search', { q: 'Tester 0' })[0];
     assert.equal(row.job, '000');
     assert.equal(row.applied, '2023-03-15');

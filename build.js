@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 
-const modules = ['app.js','fields.js','matching.js','spreadsheet.js','ui.js','start.js','setup-server.js','setup.js'];
+const modules = ['app.js','fields.js','matching.js','workflow.js','spreadsheet.js','ui.js','start.js','setup-server.js','setup.js'];
 const assets = ['style.css','index.html','setup.html','setup.css','LICENSE','README.md','package.json','package-lock.json','Launch.command'];
-const tests = ['matching-test.js','request-test.js','setup-test.js','ui-test.js','test.js','build.js'];
+const tests = ['matching-test.js','workflow-test.js','request-test.js','setup-test.js','ui-test.js','test.js','build.js'];
 for (const name of [...modules, ...tests]) {
     execFileSync(process.execPath, ['--check',name]);
     const source = ts.createSourceFile(name,fs.readFileSync(name,'utf8'),ts.ScriptTarget.Latest,true);

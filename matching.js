@@ -1,5 +1,11 @@
 import { lower } from './fields.js';
 const submitted = row => Boolean(row.applied || !['Saved','Draft','Verify'].includes(row.stage));
+export function matchLabel(match) {
+    if (!match) return 'No match found';
+    if (match.rank === 1) return 'Same employer, different role';
+    if (match.rank === 2) return 'Possible match — review details';
+    return submitted(match) ? 'Previously applied' : 'Already tracked — not submitted';
+}
 function related(left, right) {
     const words = title => new Set(title.match(/[\p{L}\p{N}]+/gu));
     const a = words(left), b = words(right);

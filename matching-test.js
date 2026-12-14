@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { matches, posting } from './matching.js';
+import { matches, posting, matchLabel } from './matching.js';
 for (const [left,right] of [
     ['boards.greenhouse.io/example/jobs/123?gh_src=test','job-boards.greenhouse.io/example/jobs/123'],
     ['jobs.ashbyhq.com/example/xyz','jobs.ashbyhq.com/example/xyz/application'],
@@ -17,3 +17,9 @@ assert.equal(matches({job:'001'},history)[0].rank,2);
 assert.equal(matches({company:'Other',job:'001'},history).length,0);
 assert.equal(matches({company:'Example',role:'Junior Software Engineer'},history)[0].rank,2);
 assert.equal(matches({company:'Example',role:'Designer'},history)[0].rank,1);
+assert.equal(matchLabel(undefined),'No match found');
+assert.equal(matchLabel({rank:3,stage:'Saved',applied:''}),'Already tracked — not submitted');
+assert.equal(matchLabel({rank:3,stage:'Verify',applied:''}),'Already tracked — not submitted');
+assert.equal(matchLabel({rank:3,stage:'Rejected',applied:''}),'Previously applied');
+assert.equal(matchLabel({rank:3,stage:'Draft',applied:'2026-01-01'}),'Previously applied');
+assert.equal(matchLabel({rank:2,stage:'Applied'}),'Possible match — review details');

@@ -9,6 +9,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { workbook, exportFile } from './spreadsheet.js';
 import { keys, fields, stages, lower } from './fields.js';
 import { serveSetup } from './setup-server.js';
+import { workflowItems, needsAttention } from './workflow.js';
 process.umask(0o077);
 const args = process.argv.slice(2), demo = args.includes('--demo'), root = import.meta.dirname;
 const dir = demo ? fs.mkdtempSync(path.join(os.tmpdir(), 'role-demo-')) : process.env.ROLEBOOK_HOME || path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.local/share', 'Rolebook');
@@ -55,8 +56,7 @@ if (!sql("select name from sqlite_master where type='table' and name='views'").l
 }
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const today = () => new Date().toLocaleDateString('sv-SE');
-const closed = x => ['Rejected', 'Accepted', 'Closed', 'Withdrawn'].includes(x.stage);
-function due(x) { return !x.archived && !closed(x) && (x.review ? x.review <= today() : x.stage === 'Assessment'); }
+function due(x) { return workflowItems([x], today()).some(needsAttention); }
 function normalize(o) {
     requireOK(o && typeof o === 'object' && Object.keys(o).every(k => keys.includes(k) || ['id', 'rev', 'key'].includes(k)), 'Unknown fields');
     const x = {};
@@ -250,8 +250,9 @@ function api(cmd, p = {}) {
         case 'tasks': return a.filter(x => !x.archived).flatMap(x => JSON.parse(x.tasks || '[]')
             .filter(t => !t.done).map(t => ({id:x.id, company:x.company, role:x.role, ...t})));
         case 'due': return a.filter(due);
+        case 'workflow': return workflowItems(a, today());
         case 'search': return a.filter(x => lower(Object.values(x).join(' ')).includes(lower(p.q)));
-        case 'summary': return { total: a.length, stages: group(a), due: a.filter(due).length };
+        case 'summary': return { total: a.length, stages: group(a), due: a.filter(due).length, attention: workflowItems(a, today()).filter(needsAttention).length };
         case 'list': return { a, fields, stages, demo, views: sql('select * from views order by name collate nocase'), today: today(), recent: sql('select id,at from events order by rowid desc limit 8') };
         default: throw Error('Unknown command');
     }
@@ -262,7 +263,7 @@ if (demo)
 const cmd = args.find(a => !a.startsWith('--'));
 if (cmd && !cmd.startsWith('--')) {
     try {
-        const p = cmd === 'import' ? { xlsx: fs.readFileSync(args[1]).toString('base64'), apply: args[2] } : ['summary', 'backup', 'due', 'tasks', 'export'].includes(cmd) ? {} : JSON.parse(fs.readFileSync(0, 'utf8'));
+        const p = cmd === 'import' ? { xlsx: fs.readFileSync(args[1]).toString('base64'), apply: args[2] } : ['summary', 'backup', 'due', 'tasks', 'workflow', 'export'].includes(cmd) ? {} : JSON.parse(fs.readFileSync(0, 'utf8'));
         const out = api(cmd === 'import' ? 'batch' : cmd, p);
         if (cmd === 'export')
             fs.writeFileSync(path.join(dir, 'export-' + Date.now() + '.xlsx'), Buffer.from(out, 'base64'), { flag: 'wx' });
@@ -285,8 +286,8 @@ else {
         if (req.headers.host !== host || req.headers.origin && req.headers.origin !== 'http://' + host)
             return end(403);
         if (serveSetup(req, res, true)) return;
-        if (req.method === 'GET' && ['/', '/ui.js', '/style.css'].includes(req.url)) {
-            res.setHeader('Content-Type', ({ '/': 'text/html', '/ui.js': 'text/javascript', '/style.css': 'text/css' })[req.url] + ';charset=utf-8');
+        if (req.method === 'GET' && ['/', '/ui.js', '/style.css', '/workflow.js', '/matching.js', '/fields.js'].includes(req.url)) {
+            res.setHeader('Content-Type', (req.url === '/' ? 'text/html' : req.url === '/style.css' ? 'text/css' : 'text/javascript') + ';charset=utf-8');
             return end(200, fs.readFileSync(path.join(root, req.url === '/' ? 'index.html' : req.url)).toString());
         }
         if (req.method !== 'POST' || req.url !== '/api' || req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json' || req.headers['x-rolebook'] !== '1')

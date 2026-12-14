@@ -24,6 +24,7 @@ try {
     const guide = await request({}, '/setup', 'GET');
     assert.equal(guide.statusCode, 200);
     assert.match(guide.body, /data-ready="true"/);
+    for (const url of ['/workflow.js','/matching.js','/fields.js']) assert.equal((await request({},url,'GET')).statusCode,200);
     assert.equal(JSON.parse((await request()).body).total, 0);
     assert.equal((await request({}, '/api', 'POST', { cmd: 'save', p: { company: 'Example', sourceUrl: 'javascript:alert(1)' } })).statusCode, 400);
     console.log('Request handler tests passed');

@@ -1,6 +1,14 @@
+import { workflowItems, needsAttention, reviewStatus } from './workflow.js';
+import { matchLabel } from './matching.js';
 const $ = s => document.querySelector(s), dialog = $('dialog'), view = $('section');
-let dirty = false;
-dialog.oninput = () => dirty = true;
+let dirty = false, checkVersion = 0;
+dialog.oninput = () => {
+    if ($('#history-check')) {
+        checkVersion++;
+        $('#results').innerHTML = '';
+        $('#notice').textContent = '';
+    } else dirty = true;
+};
 dialog.oncancel = e => { if (dirty && !confirm('Discard unsaved changes?'))
     e.preventDefault(); };
 const pages = ['Overview', 'Applications', 'Board', 'Actions', 'Insights', 'Archive', 'Data & backup'];
@@ -21,55 +29,56 @@ function error(e) { if (dialog.open)
     $('#notice').textContent = e.message;
 else
     toast(e.message); }
-function modal(t, s) { dirty = false; dialog.innerHTML = `<div class="row"><h2>${h(t)}</h2>${btn('close', 'Close')}</div><p id="notice" role="alert"></p>${s}`; if (!dialog.open)
+function modal(t, s) { dirty = false; checkVersion++; dialog.innerHTML = `<div class="row"><h2>${h(t)}</h2>${btn('close', 'Close')}</div><p id="notice" role="alert"></p>${s}`; if (!dialog.open)
     dialog.showModal(); dialog.scrollTop = 0; }
-const active = x => !['Rejected', 'Closed', 'Accepted', 'Withdrawn'].includes(x.stage);
-function task(x) {
-    if (!active(x) || x.archived)
-        return '';
-    return x.review ? x.review < data.today ? 'Overdue' : x.review === data.today ? 'Today' : 'Upcoming' : x.stage === 'Assessment' ? 'Assessment without date' : x.next ? 'Missing date' : '';
+const task = x => reviewStatus(x, data.today);
+const due = x => workflowItems([x], data.today).some(needsAttention);
+function attentionText(x) {
+    const queue = workflowItems([x], data.today), count = queue.filter(needsAttention).length;
+    return count ? `${count} action${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} attention` : queue.length ? 'Upcoming' : '';
 }
-const due = x => ['Overdue', 'Today', 'Assessment without date'].includes(task(x));
 const tests = ['Assessment', 'Assessment done', 'Assessment expired'];
 function select(x) { return `<select aria-label="Stage for ${h(x.company)}" class="s${data.stages.indexOf(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
 const open = x => btn('open', x.company || x.role, x.id, 'link');
 const link = (x, k) => x[k + 'Url'] ? ` <a href="${h(x[k + 'Url'])}" target="_blank" rel="noopener noreferrer">${h(x[k] || k)}</a>` : h(x[k]);
 function table(a) {
-    return `<div class="scroll"><table><thead><tr>${['Employer', 'Position', 'Stage', 'Applied', 'Location', 'Listed pay', 'Next action', 'Evidence', 'Posting'].map(k => '<th>' + k + '</th>').join('')}</tr></thead><tbody>${a.slice(0, limit).map(x => `<tr><td>${open(x)}<small class="warn">${h(x.flag)}</small></td><td>${h(x.role)}<br><small>${h(x.job)}</small></td><td>${select(x)}</td><td>${h(x.applied)}</td><td>${h(x.location)}</td><td>${h(x.pay)}</td><td><small class="warn">${task(x)}</small>${h(x.next)} ${h(x.review)}</td><td>${link(x, 'source')}</td><td>${link(x, 'posting')}</td></tr>`).join('')}</tbody></table></div>${more(a)}`;
+    return `<div class="scroll"><table><thead><tr>${['Employer', 'Position', 'Stage', 'Applied', 'Location', 'Listed pay', 'Next action', 'Evidence', 'Posting'].map(k => '<th>' + k + '</th>').join('')}</tr></thead><tbody>${a.slice(0, limit).map(x => `<tr><td>${open(x)}<small class="warn">${h(x.flag)}</small></td><td>${h(x.role)}<br><small>${h(x.job)}</small></td><td>${select(x)}</td><td>${h(x.applied)}</td><td>${h(x.location)}</td><td>${h(x.pay)}</td><td><small class="warn">${attentionText(x)}</small>${h(x.next)} ${h(x.review)}</td><td>${link(x, 'source')}</td><td>${link(x, 'posting')}</td></tr>`).join('')}</tbody></table></div>${more(a)}`;
 }
 const more = a => a.length > limit ? btn('more', 'Show more') : '';
 function filtered() {
     const q = $('#search').value.toLowerCase().trim();
-    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!q || x.search.includes(q)) && (!filter || filter === 'Review due' && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
+    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!q || x.search.includes(q)) && (!filter || ['Review due', 'Needs attention'].includes(filter) && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
 }
 function counts(a, k) { const m = new Map(); for (const x of a)
     m.set(x[k] || 'Unknown', (m.get(x[k] || 'Unknown') || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); }
 function panel(title, s) { return `<div class="panel"><h2>${h(title)}</h2>${s || '<p>Nothing here yet</p>'}</div>`; }
 function bars(a, k) { return counts(a, k).slice(0, 10).map(([t, n]) => `<div class="item">${h(t)} · ${n}<progress value="${n}" max="${a.length}"></progress></div>`).join(''); }
-function tasks(a) { return a.map(x => `<div class="item">${open(x)} · ${h(x.role)}<br>${h(x.next || x.stage)} · ${h(x.review || task(x))} ${btn('done', 'Complete', x.id)}</div>`).join(''); }
+function actions(items) {
+    return items.map(item => {
+        const x = find(item.recordId);
+        const action = item.kind === 'task' ? btn('finish', 'Complete task', x.id + ':' + item.taskIndex) :
+            item.kind === 'lead' ? btn('open', 'Review job', x.id) : btn('done', 'Complete reminder', x.id);
+        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}<br><strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small>${action}</div>`;
+    }).join('');
+}
 function taskEditor(t = { title: '', date: '', done: false }) {
     return `<div class="row" data-task><input aria-label="Task" required maxlength="300" value="${h(t.title)}"><input aria-label="Due date" type="date" value="${h(t.date)}"><label>Done <input type="checkbox" ${t.done ? 'checked' : ''}></label>${btn('removeTask','Remove')}</div>`;
-}
-function additional(rows) {
-    const items = rows.flatMap(x => JSON.parse(x.tasks || '[]').map((t,i) => ({x,t,i})))
-        .filter(({t}) => !t.done).sort((a,b) => (a.t.date || 'z').localeCompare(b.t.date || 'z'));
-    return items.length ? panel('Additional tasks · ' + items.length, items.map(({x,t,i}) =>
-        `<div class="item">${open(x)} · ${h(t.title)} · ${h(t.date || 'No date')} ${t.date && t.date <= data.today ? '· Due' : ''} ${btn('finish', 'Complete', x.id + ':' + i)}</div>`).join('')) : '';
 }
 function draw() {
     $('nav').innerHTML = pages.map((p, i) => `<button class="${page === i ? 'selected' : ''}" title="${p}" data-act="page" data-id="${i}"><i>${['⌂', '☷', '▥', '◷', '◫', '▤', '⚙'][i]}</i><span>${p}</span></button>`).join('');
     const a = filtered(), stages = [...new Set([...data.stages, ...data.a.map(x => x.stage)])];
+    const queue = workflowItems(a, data.today), attention = queue.filter(needsAttention);
     let s = `<h1>${pages[page]} ${data.demo ? '· Demo' : ''}</h1>`;
     if (page === 0) {
-        const cards = [['Review due', a.filter(due).length], ['Tracked', a.length], ['Applied', a.filter(x => x.stage === 'Applied').length], ['Assessments', a.filter(x => tests.includes(x.stage)).length]];
-        s += '<div class="cards">' + cards.map(([k, v]) => `<button data-act="filter" data-id="${k}">${k} ↗<strong>${v}</strong></button>`).join('') + '</div>';
+        const cards = [['Needs attention', attention.length], ['Tracked', a.length], ['Applied', a.filter(x => x.stage === 'Applied').length], ['Assessments', a.filter(x => tests.includes(x.stage)).length]];
+        s += '<div class="cards">' + cards.map(([k, v]) => `<button data-act="${k === 'Needs attention' ? 'page' : 'filter'}" data-id="${k === 'Needs attention' ? '3' : k}">${k} ↗<strong>${v}</strong></button>`).join('') + '</div>';
         if (!a.length)
             s += panel('Start your tracker', btn('page', 'Import Excel', '6') + ' ' + btn('add', 'Add a role') + '<p>For fictional data run npm run dev in another terminal.</p>');
         else
-            s += `<div class="grid">${panel('Needs attention', tasks(a.filter(due).slice(0, 4)) + btn('page', 'All actions →', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
+            s += `<div class="grid">${panel('Needs attention · ' + attention.length, (actions(attention.slice(0, 4)) || '<p>You’re all caught up.</p>') + (attention.length > 4 ? `<p>Showing 4 of ${attention.length} actions.</p>` : '') + btn('page', 'View all actions', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
     }
     else if ([1, 2, 5].includes(page)) {
-        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Review due', 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Needs attention', ...(filter === 'Review due' ? ['Review due'] : []), 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
         if (data.views.length)
             s += '<div class="row">Saved views ' + data.views.map(({name},i) => btn('recall',name,i) + btn('forget','Remove ' + name,i,'link')).join(' ') + '</div>';
         if (!a.length)
@@ -83,7 +92,9 @@ function draw() {
             }).join('') + '</div>';
     }
     else if (page === 3)
-        s += additional(a) + '<div class="grid">' + ['Overdue', 'Today', 'Assessment without date', 'Upcoming', 'Missing date'].map(k => { const g = a.filter(x => task(x) === k).sort((a, b) => a.review.localeCompare(b.review)); return panel(k + ' · ' + g.length, tasks(g.slice(0, limit)) + more(g)); }).join('') + '</div>';
+        s += `<p>Needs attention includes job reviews, reminders and unfinished tasks due now or missing a date. Upcoming work is listed separately. Saved and Verify jobs stay queued until you schedule a review, change their stage or archive them.</p>` +
+            panel('Needs attention · ' + attention.length, actions(attention.slice(0, limit)) + more(attention)) +
+            panel('Upcoming · ' + (queue.length - attention.length), actions(queue.filter(item => !needsAttention(item)).slice(0, limit)) + more(queue.filter(item => !needsAttention(item))));
     else if (page === 4)
         s += `<div class="cards">${[7,30,90].map(days => {
             const start = new Date(data.today + 'T12:00:00');
@@ -95,8 +106,12 @@ function draw() {
         s += panel('Import & export', `<p><a href="/setup">Setup instructions &amp; AI prompts</a></p><p>Preview an Excel workbook before adding records. Exports contain private information.</p><input type="file" id="file" accept=".xlsx"> ${btn('export', 'Export all')}`) + panel('Recovery', '<p>Snapshots include full history and import keys. Keep a separate encrypted copy.</p>' + btn('backup', 'Create snapshot'));
     view.innerHTML = s;
 }
-async function refresh() {
-    data = await api('list');
+let lastState = '';
+async function refresh(force = true) {
+    const next = await api('list'), signature = JSON.stringify(next);
+    if (!force && signature === lastState) return;
+    lastState = signature;
+    data = next;
     const counts = new Map();
     for (const x of data.a) {
         x.search = Object.values(x).join(' ').toLowerCase();
@@ -151,6 +166,16 @@ async function preview(p) {
     const r = await api('batch', p);
     pending = { ...p, apply: r.token };
     modal('Review import', `<p>${r.total} rows · ${r.add} new · ${r.total - r.add} skipped · ${r.possible} possible matches · ${r.missingApplied} without applied dates</p><pre>${h(JSON.stringify(r.stages, null, 2))}</pre>${r.sheet ? `<p>${h(r.sheet)} · header ${r.header} · ${h(r.columns.join(', '))}</p><details><summary>Adjust columns</summary>${r.headers.map(col => `<label>${h(col.label)}<select data-column="${col.column}"><option value="">Ignore</option>${Object.entries(data.fields).map(([key,title]) => `<option value="${key}" ${key === col.target ? 'selected' : ''}>${h(title)}</option>`).join('')}</select></label>`).join('')}${btn('remap','Refresh preview')}</details><p>Unmapped columns · ${h(r.extra.join(', ') || 'None')}</p><pre>${h(JSON.stringify(r.warnings))}</pre>` : ''}${r.add ? btn('apply', 'Import ' + r.add + ' records', '', 'primary') : ''}${r.rows.map(({ x, hits, skip }) => `<details class="item"><summary>${skip ? 'Skip' : 'Add'} · ${h(x.company)} · ${h(x.role)} · ${h(x.stage)} ${h(hits[0]?.why)}</summary><pre>${h(JSON.stringify({ x, hits }, null, 2))}</pre></details>`).join('')}`);
+}
+async function checkJobs(rows) {
+    if (!rows.length) throw Error('Enter a job URL, employer or job ID to search your history.');
+    const version = ++checkVersion;
+    $('#results').innerHTML = '<p role="status">Checking your history…</p>';
+    const groups = await api('check', { rows });
+    if (version !== checkVersion || !dialog.open) return;
+    $('#results').innerHTML = `<p role="status">Checked ${rows.length} job${rows.length === 1 ? '' : 's'} against your full history, including archived applications. Nothing was added or changed.</p>` + groups.map((group, i) =>
+        `<section class="match-result"><h3>${h(rows[i].company || rows[i].postingUrl || 'Job ID: ' + rows[i].job)}</h3><p class="match-verdict">${h(matchLabel(group[0]))}</p>${!group.length ? '<p>No record matched these details. This is not a guarantee you have never applied: try the employer, position or job ID too.</p>' : group.map(m => `<div class="item"><strong>${h(matchLabel(m))}</strong><br>${open(m)} · ${h(m.role)}<p>Stage: ${h(m.stage)} · Applied: ${h(m.applied || 'Not recorded')}${find(m.id).archived ? ' · Archived' : ''}<br>Matched by: ${h(m.why)}${m.location ? ' · ' + h(m.location) : ''}</p>${link(find(m.id), 'posting')} ${link(find(m.id), 'source')}</div>`).join('')}</section>`).join('');
+    $('#notice').textContent = '';
 }
 async function act(a, id) {
     const x = find(id);
@@ -215,22 +240,32 @@ async function act(a, id) {
             return refresh();
         case 'done': return save({ id, rev: x.rev, next: '', review: '', stage: x.stage === 'Assessment' ? 'Assessment done' : x.stage });
         case 'backup': return toast('Created ' + await api('backup'));
-        case 'batch':
-        case 'check': return modal(a === 'check' ? 'Check before applying' : 'Add batch', `<p>For a history check, use ID:001 to search across employers. One URL or one tab-separated row per line. Paste columns in order starting with employer, position, job ID, posting URL, location and stage.</p><textarea aria-label="Rows"></textarea>${btn(a === 'batch' ? 'preview' : 'match', a === 'batch' ? 'Preview' : 'Check history')}<div id="results"></div>`);
-        case 'preview':
-        case 'match': {
+        case 'check': {
+            modal('Check before applying', `<p>Have I already applied to this job? Search by posting URL, employer and position, or employer and job ID. This checks all history, including archives, without adding or changing records.</p><form id="history-check"><label>Job posting URL<input name="postingUrl" type="url" placeholder="https://jobs.example.com/position/123"></label><div class="grid"><label>Employer<input name="company" placeholder="Example Company"></label><label>Position<input name="role" placeholder="Software Engineer"></label></div><label>Job or requisition ID<input name="job" placeholder="For example, REQ-123"></label><p class="hint">Job IDs can repeat across employers. Include the employer when possible. A URL-only search does not fetch the job page or identify similar titles.</p><button class="primary">Search my history</button></form><details><summary>Check several job URLs</summary><label>Job URLs, one per line<textarea id="check-urls" placeholder="https://jobs.example.com/position/123&#10;https://jobs.example.com/position/456"></textarea></label>${btn('checkUrls', 'Check these URLs')}</details><details><summary>What do the results mean?</summary><p><strong>Previously applied:</strong> an exact posting or employer + job ID matches a submitted record.<br><strong>Already tracked:</strong> an exact match exists as Saved, Draft or Verify without an applied date.<br><strong>Possible match:</strong> similar details need your review.<br><strong>Same employer, different role:</strong> employer history alone does not prove a prior submission.<br><strong>No match found:</strong> try other details before deciding.</p></details><div id="results" aria-live="polite"></div>`);
+            $('form').onsubmit = async e => {
+                e.preventDefault();
+                try {
+                    const row = Object.fromEntries(Array.from(new FormData(e.target), ([k,v]) => [k, String(v).trim()]));
+                    if (!row.postingUrl && !row.company && !row.job) throw Error('Enter a posting URL, employer or job ID. Add an employer when searching by position.');
+                    await checkJobs([row]);
+                } catch (e) { error(e); }
+            };
+            return;
+        }
+        case 'checkUrls': {
+            const lines = $('#check-urls').value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+            if (lines.some(line => !/^https?:\/\/\S+$/i.test(line) || !URL.canParse(line))) throw Error('Enter a complete HTTP(S) job URL on each line.');
+            return checkJobs(lines.map(postingUrl => ({postingUrl})));
+        }
+        case 'batch': return modal('Add batch', '<p>Add jobs from a spreadsheet-style list. Paste one job per line with tab-separated columns: Employer, Position, Job ID, Posting URL, Location, Stage. Use Saved for opportunities you have not submitted. You will review a preview before any records are added.</p><textarea aria-label="Rows" placeholder="Employer&#9;Position&#9;Job ID&#9;Posting URL&#9;Location&#9;Saved"></textarea>' + btn('preview', 'Preview new records'));
+        case 'preview': {
             const rows = $('textarea').value.split(/\r?\n/).filter(t => t.trim()).map(line => {
-                if (a === 'match' && /^id:/i.test(line)) return { job: line.slice(3).trim() };
                 if (/^https?:\/\/\S+$/i.test(line))
                     return { postingUrl: line, role: 'Link' };
                 const [company, role, job, postingUrl, location, stage] = line.split('\t');
                 return { company, role, job, postingUrl, location, stage };
             });
-            if (a === 'preview')
-                return preview({ rows });
-            const groups = await api('check', { rows });
-            $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl || rows[i].job)} · ${['No match', 'Same employer, different role', 'Possible match', g[0]?.applied || ['Applied','Assessment','Assessment done','Assessment expired','Screening','Interview','Offer','Accepted','Rejected','Withdrawn'].includes(g[0]?.stage) ? 'Previously applied' : g[0]?.stage === 'Saved' ? 'Previously saved' : 'Possible match'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${h(m.location)} · ${h(m.applied)} · ${h(m.why)} ${link(find(m.id), 'source')} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
-            return;
+            return preview({ rows });
         }
         case 'remap': {
             const mapping = Object.fromEntries(Array.from(document.querySelectorAll('select[data-column]'), el => [el.getAttribute('data-column'), /** @type {HTMLSelectElement} */ (el).value]));
@@ -311,5 +346,5 @@ document.ondragend = () => drag = null;
 await refresh().catch(() => {
     view.innerHTML = '<h1>Unable to load Rolebook</h1><p>Check that the local server is running, then reload.</p>';
 });
-setInterval(() => { if (data && !dialog.open && data.today !== new Date().toLocaleDateString('sv-SE'))
-    refresh().catch(error); }, 30000);
+setInterval(() => { if (data && !dialog.open && document.visibilityState !== 'hidden' && !(document.activeElement instanceof HTMLSelectElement))
+    refresh(false).catch(error); }, 15000);
