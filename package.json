@@ -4,12 +4,12 @@
   "description": "Local-first job application tracker with SQLite and Excel migration",
   "main": "app.js",
   "scripts": {
-    "test": "node matching-test.js && node request-test.js && node ui-test.js && node test.js",
-    "start": "node app.js",
+    "test": "node matching-test.js && node request-test.js && node setup-test.js && node ui-test.js && node test.js",
+    "start": "node start.js",
     "dev": "node app.js --demo",
     "build": "npm run typecheck && npm run lint && node build.js",
     "lint": "node build.js --lint",
-    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target esnext --module nodenext app.js ui.js"
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target esnext --module nodenext app.js ui.js start.js setup-server.js setup.js"
   },
   "keywords": [],
   "author": "",

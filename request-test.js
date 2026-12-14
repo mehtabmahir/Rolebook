@@ -21,6 +21,9 @@ try {
         assert.equal((await request(headers)).statusCode, 403);
     assert.equal((await request({}, '/../app.js', 'GET')).statusCode, 403);
     assert.equal((await request({}, '/', 'GET')).statusCode, 200);
+    const guide = await request({}, '/setup', 'GET');
+    assert.equal(guide.statusCode, 200);
+    assert.match(guide.body, /data-ready="true"/);
     assert.equal(JSON.parse((await request()).body).total, 0);
     assert.equal((await request({}, '/api', 'POST', { cmd: 'save', p: { company: 'Example', sourceUrl: 'javascript:alert(1)' } })).statusCode, 400);
     console.log('Request handler tests passed');

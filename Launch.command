@@ -10,4 +10,4 @@ if [[ ! -d node_modules/@e965/xlsx ]]; then
     echo "Run npm ci in this folder first."
     exit 1
 fi
-exec node app.js --open
+exec node start.js --open

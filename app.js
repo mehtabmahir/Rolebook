@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
 import { workbook, exportFile } from './spreadsheet.js';
 import { keys, fields, stages, lower } from './fields.js';
+import { serveSetup } from './setup-server.js';
 process.umask(0o077);
 const args = process.argv.slice(2), demo = args.includes('--demo'), root = import.meta.dirname;
 const dir = demo ? fs.mkdtempSync(path.join(os.tmpdir(), 'role-demo-')) : process.env.ROLEBOOK_HOME || path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.local/share', 'Rolebook');
@@ -283,6 +284,7 @@ else {
         const end = (code, data = String()) => { res.statusCode = code; res.end(data); };
         if (req.headers.host !== host || req.headers.origin && req.headers.origin !== 'http://' + host)
             return end(403);
+        if (serveSetup(req, res, true)) return;
         if (req.method === 'GET' && ['/', '/ui.js', '/style.css'].includes(req.url)) {
             res.setHeader('Content-Type', ({ '/': 'text/html', '/ui.js': 'text/javascript', '/style.css': 'text/css' })[req.url] + ';charset=utf-8');
             return end(200, fs.readFileSync(path.join(root, req.url === '/' ? 'index.html' : req.url)).toString());

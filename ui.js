@@ -92,7 +92,7 @@ function draw() {
             return '<div class="panel">Applied in ' + days + ' days<strong>' + a.filter(x => x.applied >= from && x.applied <= data.today).length + '</strong></div>';
         }).join('')}<div class="panel">No applied date<strong>${a.filter(x => !x.applied).length}</strong></div></div><p>Current counts across ${a.length} unarchived records. Top ten per group. Applied months use recorded dates only. Unknown dates are separate.</p><div class="grid">${['stage', 'applied', 'source', 'company'].map((k, i) => panel(['Current stages', 'Applications by month', 'Sources', 'Employers'][i], bars(i === 1 ? a.map(x => ({ applied: x.applied.slice(0, 7) })) : a, k))).join('')}</div>`;
     else
-        s += panel('Import & export', `<p>Preview an Excel workbook before adding records. Exports contain private information.</p><input type="file" id="file" accept=".xlsx"> ${btn('export', 'Export all')}`) + panel('Recovery', '<p>Snapshots include full history and import keys. Keep a separate encrypted copy.</p>' + btn('backup', 'Create snapshot'));
+        s += panel('Import & export', `<p><a href="/setup">Setup instructions &amp; AI prompts</a></p><p>Preview an Excel workbook before adding records. Exports contain private information.</p><input type="file" id="file" accept=".xlsx"> ${btn('export', 'Export all')}`) + panel('Recovery', '<p>Snapshots include full history and import keys. Keep a separate encrypted copy.</p>' + btn('backup', 'Create snapshot'));
     view.innerHTML = s;
 }
 async function refresh() {

@@ -3,9 +3,13 @@
 A single-user local job tracker for macOS. MIT licensed. Requires Node.js 24.13+ or 26 with node:sqlite and npm. Tested with Node 26.10. Unzip into a permanent folder and open Terminal there.
 
     npm ci
-    node app.js --init
+    npm start
 
-Open http://127.0.0.1:4571 in a browser. Stop with Control-C. On later launches run `npm start` or double-click Launch.command on macOS. The launcher opens the browser after the server binds. Initialization requires an empty private directory for a new database. If the file goes missing, check the location before doing anything else. A busy port may indicate another running instance. Close it before trying again.
+Open http://127.0.0.1:4571 in a browser. If no database exists, Rolebook opens a setup guide without creating storage. The guide includes six steps and copyable prompts for a local AI assistant to preview a workbook migration or help with daily updates. Workbook paths entered in the guide stay in that tab; they are not uploaded or saved.
+
+When ready to create a new database, stop the guide server with Control-C and run `node app.js --init`. Initialization requires an empty private directory. If a database unexpectedly goes missing, locate it or its backup before initializing anything. The guide is always available at `/setup`, from the sidebar and Data & backup.
+
+Stop the server with Control-C. On later launches run `npm start` or double-click Launch.command on macOS. The launcher opens the browser after the server binds. A busy port may indicate another running instance. Close it before trying again.
 
 For a separate disposable fictional session run `npm run dev` and visit http://127.0.0.1:4572. Never enter real data there. Demo files are created under the OS temporary directory. Excel import is disabled in demo mode.
 
