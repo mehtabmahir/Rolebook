@@ -5,7 +5,8 @@ import os from 'node:os';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
-import X from '@e965/xlsx';
+import { workbook, exportFile } from './spreadsheet.js';
+import { keys, fields, stages, lower } from './fields.js';
 process.umask(0o077);
 const args = process.argv.slice(2), demo = args.includes('--demo'), root = import.meta.dirname;
 const dir = demo ? fs.mkdtempSync(path.join(os.tmpdir(), 'role-demo-')) : process.env.ROLEBOOK_HOME || path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.local/share', 'Rolebook');
@@ -50,9 +51,6 @@ if (!sql("select name from sqlite_master where type='table' and name='views'").l
     if (sql('select 1 from jobs limit 1').length) backup();
     db.exec('CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, settings TEXT NOT NULL)');
 }
-const stages = 'Saved,Draft,Verify,Applied,Screening,Assessment,Assessment done,Assessment expired,Interview,Offer,Accepted,Rejected,Withdrawn,Closed'.split(',');
-const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key', tasks: 'Additional tasks' };
-const keys = Object.keys(fields), lower = x => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const today = () => new Date().toLocaleDateString('sv-SE');
 const closed = x => ['Rejected', 'Accepted', 'Closed', 'Withdrawn'].includes(x.stage);
@@ -141,93 +139,6 @@ function restore(name) {
     }
     return 'Restored';
 }
-function workbook(buf) {
-    requireOK(buf.length < 15000000 && buf.toString('ascii', 0, 2) === 'PK', 'Expected XLSX');
-    const book = X.read(buf, { type: 'buffer', cellNF: true }), candidates = [];
-    const aliases = { company: 'company', title: 'role', role: 'role', status: 'stage', 'date applied': 'applied', 'review date': 'review', 'job link': 'postingUrl', salary: 'pay' };
-    for (const name of book.SheetNames) {
-        const sheet = book.Sheets[name], rows = new Map();
-        for (const addr of Object.keys(sheet)) {
-            if (addr.startsWith('!'))
-                continue;
-            const { r, c } = X.utils.decode_cell(addr);
-            if (!rows.has(r))
-                rows.set(r, new Map());
-            rows.get(r).set(c, sheet[addr]);
-        }
-        for (const [i, row] of rows) {
-            const map = [], extra = [];
-            for (const [c, cell] of row) {
-                const label = lower(cell.v), k = keys.find(k => lower(fields[k]) === label) || Object.hasOwn(aliases, label) && aliases[label];
-                if (k)
-                    map.push([c, k]);
-                else if (label)
-                    extra.push(label);
-            }
-            if (!map.some(a => a[1] === 'company') || !map.some(a => a[1] === 'role'))
-                continue;
-            requireOK(new Set(map.map(a => a[1])).size === map.length, 'Ambiguous headers');
-            const records = [], warnings = [];
-            for (const [n, cells] of rows) {
-                if (n <= i)
-                    continue;
-                const x = {};
-                for (const [c, k] of map) {
-                    const a = cells.get(c);
-                    if (!a || k === 'flags')
-                        continue;
-                    const literal = a.f?.match(/^HYPERLINK\("([^"]+)"\s*,\s*"([^"]+)"\)$/i);
-                    let v = literal?.[2] ?? (a.t === 'n' ? a.w : a.v) ?? '';
-                    if (a.f && !literal && k !== 'updated') {
-                        if (a.v != null)
-                            warnings.push([n + 1, k, 'cached formula']);
-                    }
-                    if (['applied', 'review', 'updated'].includes(k) && a.t === 'n') {
-                        const d = X.SSF.parse_date_code(a.v, { date1904: !!book.Workbook?.WBProps?.date1904 });
-                        if (d)
-                            v = [d.y, String(d.m).padStart(2, '0'), String(d.d).padStart(2, '0')].join('-');
-                    }
-                    if (v)
-                        x[k] = String(v);
-                    if (['posting', 'source'].includes(k)) {
-                        const target = a.l?.Target || literal?.[1] || (/^https?:\/\//i.test(v) ? v : '');
-                        if (target)
-                            x[k + 'Url'] = target;
-                    }
-                }
-                if (!lower(x.company) && !lower(x.role)) {
-                    if (x.notes || x.job || x.contact)
-                        warnings.push([n + 1, 'No employer or position']);
-                    continue;
-                }
-                if (!x.role || !x.company || !stages.includes(x.stage))
-                    warnings.push([n + 1, 'Check incomplete row or stage']);
-                records.push(x);
-            }
-            candidates.push({ sheet: name, header: i + 1, columns: map.map(a => a[1]), extra, warnings, records });
-            break;
-        }
-    }
-    requireOK(candidates.length === 1, 'Choose a workbook with one Employer and Position table');
-    return candidates[0];
-}
-function exportFile(items) {
-    const sheet = X.utils.aoa_to_sheet([keys.map(k => fields[k])]);
-    items.forEach((x, i) => keys.forEach((k, j) => {
-        let v = k === 'recordKey' ? x.id : x[k] || '', cell = { t: 's', v };
-        if (v && ['review', 'applied'].includes(k))
-            cell = { t: 'n', v: Date.parse(v) / 86400000 + 25569, z: 'yyyy-mm-dd' };
-        if (x[k + 'Url'])
-            cell.l = { Target: x[k + 'Url'] };
-        sheet[X.utils.encode_cell({ r: i + 1, c: j })] = cell;
-    }));
-    sheet['!ref'] = 'A1:' + X.utils.encode_col(keys.length - 1) + (items.length + 1);
-    sheet['!cols'] = keys.map(k => ({ wch: k === 'notes' ? 60 : 23 }));
-    sheet['!autofilter'] = { ref: sheet['!ref'] };
-    const b = X.utils.book_new();
-    X.utils.book_append_sheet(b, sheet, 'Applications');
-    return X.write(b, { type: 'base64', bookType: 'xlsx' });
-}
 function group(rows, k = 'stage') {
     const m = new Map();
     for (const x of rows)
@@ -235,7 +146,7 @@ function group(rows, k = 'stage') {
     return Object.fromEntries(m);
 }
 function batch(p) {
-    const { records, ...meta } = p.xlsx ? workbook(Buffer.from(p.xlsx, 'base64')) : { records: p.rows };
+    const { records, ...meta } = p.xlsx ? workbook(Buffer.from(p.xlsx, 'base64'), p.mapping) : { records: p.rows };
     requireOK(Array.isArray(records) && records.length && records.length <= 20000, 'Expected a nonempty batch');
     const all = list(), seen = new Map(), known = new Set(sql('select key from imports').map(x => x.key));
     const ids = new Set(all.map(x => x.id)), index = new Map();
@@ -264,7 +175,7 @@ function batch(p) {
             add({ ...x, id: 'row ' + (i + 1) });
         return { x, key, skip, hits, importId: o.recordKey };
     });
-    const token = hash([rows, all.map(x => [x.id, x.rev])]);
+    const token = hash([meta, rows, all.map(x => [x.id, x.rev])]);
     const result = { ...meta, total: rows.length, add: rows.filter(r => !r.skip).length, stages: group(rows.map(r => r.x)), possible: rows.filter(r => r.hits[0]?.rank > 1).length, missingApplied: rows.filter(r => !r.x.applied).length, token };
     if (!p.apply)
         return { ...result, rows };
@@ -302,7 +213,7 @@ function api(cmd, p = {}) {
         return transaction(() => {
             const e = sql('select * from events where id=? order by rowid desc limit 1', p.id)[0];
             requireOK(e?.before, 'No prior edit');
-            return save({ ...JSON.parse(String(e.before)), rev: p.rev });
+            return save({ tasks: '', ...JSON.parse(String(e.before)), rev: p.rev });
         });
     const a = list();
     switch (cmd) {
@@ -326,7 +237,7 @@ if (demo)
 const cmd = args.find(a => !a.startsWith('--'));
 if (cmd && !cmd.startsWith('--')) {
     try {
-        const p = cmd === 'import' ? { xlsx: fs.readFileSync(args[1]).toString('base64'), apply: args[2] } : ['summary', 'backup', 'due', 'export'].includes(cmd) ? {} : JSON.parse(fs.readFileSync(0, 'utf8'));
+        const p = cmd === 'import' ? { xlsx: fs.readFileSync(args[1]).toString('base64'), apply: args[2] } : ['summary', 'backup', 'due', 'tasks', 'export'].includes(cmd) ? {} : JSON.parse(fs.readFileSync(0, 'utf8'));
         const out = api(cmd === 'import' ? 'batch' : cmd, p);
         if (cmd === 'export')
             fs.writeFileSync(path.join(dir, 'export-' + Date.now() + '.xlsx'), Buffer.from(out, 'base64'), { flag: 'wx' });

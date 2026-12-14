@@ -1,0 +1,3 @@
+export const stages = 'Saved,Draft,Verify,Applied,Screening,Assessment,Assessment done,Assessment expired,Interview,Offer,Accepted,Rejected,Withdrawn,Closed'.split(',');
+export const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key', tasks: 'Additional tasks' };
+export const keys = Object.keys(fields), lower = x => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');

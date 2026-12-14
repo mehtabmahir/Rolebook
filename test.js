@@ -24,6 +24,7 @@ try {
     X.utils.book_append_sheet(book, sheet, 'Fictional');
     const p = { xlsx: X.write(book, { type: 'base64', bookType: 'xlsx' }) };
     const apply = p => call('batch', { ...p, apply: call('batch', p).token });
+    assert.equal(call('batch', {...p,mapping:{7:'contact'}}).rows[0].x.contact,'=1+1');
     assert.equal(apply(p).add, 14);
     assert.equal(call('batch', p).add, 0);
     assert.equal(call('due').length, 2);

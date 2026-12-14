@@ -137,7 +137,7 @@ async function edit(x = {}) {
 async function preview(p) {
     const r = await api('batch', p);
     pending = { ...p, apply: r.token };
-    modal('Review import', `<p>${r.total} rows · ${r.add} new · ${r.total - r.add} skipped · ${r.possible} possible matches · ${r.missingApplied} without applied dates</p><pre>${h(JSON.stringify(r.stages, null, 2))}</pre>${r.sheet ? `<p>${h(r.sheet)} · header ${r.header} · ${h(r.columns.join(', '))}</p><p>Unmapped columns · ${h(r.extra.join(', ') || 'None')}</p><pre>${h(JSON.stringify(r.warnings))}</pre>` : ''}${r.add ? btn('apply', 'Import ' + r.add + ' records', '', 'primary') : ''}${r.rows.map(({ x, hits, skip }) => `<details class="item"><summary>${skip ? 'Skip' : 'Add'} · ${h(x.company)} · ${h(x.role)} · ${h(x.stage)} ${h(hits[0]?.why)}</summary><pre>${h(JSON.stringify({ x, hits }, null, 2))}</pre></details>`).join('')}`);
+    modal('Review import', `<p>${r.total} rows · ${r.add} new · ${r.total - r.add} skipped · ${r.possible} possible matches · ${r.missingApplied} without applied dates</p><pre>${h(JSON.stringify(r.stages, null, 2))}</pre>${r.sheet ? `<p>${h(r.sheet)} · header ${r.header} · ${h(r.columns.join(', '))}</p><details><summary>Adjust columns</summary>${r.headers.map(col => `<label>${h(col.label)}<select data-column="${col.column}"><option value="">Ignore</option>${Object.entries(data.fields).map(([key,title]) => `<option value="${key}" ${key === col.target ? 'selected' : ''}>${h(title)}</option>`).join('')}</select></label>`).join('')}${btn('remap','Refresh preview')}</details><p>Unmapped columns · ${h(r.extra.join(', ') || 'None')}</p><pre>${h(JSON.stringify(r.warnings))}</pre>` : ''}${r.add ? btn('apply', 'Import ' + r.add + ' records', '', 'primary') : ''}${r.rows.map(({ x, hits, skip }) => `<details class="item"><summary>${skip ? 'Skip' : 'Add'} · ${h(x.company)} · ${h(x.role)} · ${h(x.stage)} ${h(hits[0]?.why)}</summary><pre>${h(JSON.stringify({ x, hits }, null, 2))}</pre></details>`).join('')}`);
 }
 async function act(a, id) {
     const x = find(id);
@@ -218,7 +218,12 @@ async function act(a, id) {
             $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl || rows[i].job)} · ${['No match', 'Same employer, different role', 'Possible match', g[0]?.applied || ['Applied','Assessment','Assessment done','Assessment expired','Screening','Interview','Offer','Accepted','Rejected','Withdrawn'].includes(g[0]?.stage) ? 'Previously applied' : g[0]?.stage === 'Saved' ? 'Previously saved' : 'Possible match'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${h(m.location)} · ${h(m.applied)} · ${h(m.why)} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
             return;
         }
+        case 'remap': {
+            const mapping = Object.fromEntries(Array.from(document.querySelectorAll('select[data-column]'), el => [el.getAttribute('data-column'), /** @type {HTMLSelectElement} */ (el).value]));
+            return preview({xlsx:pending.xlsx, mapping});
+        }
         case 'apply':
+            if (!confirm('Add the previewed records? Possible matches will remain separate.')) return;
             await api('batch', pending);
             dialog.close();
             go(1);
@@ -258,6 +263,11 @@ document.onchange = async ({ target: t }) => {
             reader.onerror = () => toast('Could not read workbook');
             reader.readAsDataURL(t.files[0]);
             t.value = '';
+        }
+        else if (t.dataset.column) {
+            const apply = $('[data-act=apply]');
+            if (apply) apply.disabled = true;
+            $('#notice').textContent = 'Refresh preview to use these columns.';
         }
         else if (t.dataset.record) {
             const x = find(t.dataset.record);
