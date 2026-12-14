@@ -225,3 +225,49 @@ function exportFile(items) {
     X.utils.book_append_sheet(b, sheet, 'Applications');
     return X.write(b, { type: 'base64', bookType: 'xlsx' });
 }
+function group(rows, k = 'stage') {
+    const m = new Map();
+    for (const x of rows)
+        m.set(x[k] || 'Unknown', (m.get(x[k] || 'Unknown') || 0) + 1);
+    return Object.fromEntries(m);
+}
+function batch(p) {
+    const { records, ...meta } = p.xlsx ? workbook(Buffer.from(p.xlsx, 'base64')) : { records: p.rows };
+    requireOK(Array.isArray(records) && records.length && records.length <= 20000, 'Expected a nonempty batch');
+    const all = list(), seen = new Map(), known = new Set(sql('select key from imports').map(x => x.key));
+    const ids = new Set(all.map(x => x.id)), index = new Map();
+    function tokens(x) {
+        const c = lower(x.company), url = posting(x);
+        return [url && 'url:' + url, c && 'company:' + c, c && x.job && JSON.stringify([c, lower(x.job)]), c && x.role && JSON.stringify([c, lower(x.role), lower(x.location)])].filter(Boolean);
+    }
+    function add(x) { for (const t of tokens(x)) {
+        if (!index.has(t))
+            index.set(t, []);
+        const bucket = index.get(t);
+        if (bucket.length < 3)
+            bucket.push(x);
+    } }
+    all.forEach(add);
+    const rows = records.map((o, i) => {
+        requireOK(!o.id && !o.rev);
+        const x = normalize(o), fp = hash(x), occ = (seen.get(fp) || 0) + 1;
+        seen.set(fp, occ);
+        if (o.recordKey)
+            requireOK(/^[0-9a-f-]{36}$/i.test(o.recordKey), 'Invalid record key');
+        const key = o.recordKey ? 'export:' + o.recordKey : o.key ? 'cli:' + hash(o.key) : fp + ':' + occ;
+        const skip = known.has(key) || Boolean(o.recordKey && ids.has(o.recordKey)), hits = skip ? [] : matches(x, [...new Set(tokens(x).flatMap(t => index.get(t) || []))]).slice(0, 3);
+        known.add(key);
+        if (!skip)
+            add({ ...x, id: 'row ' + (i + 1) });
+        return { x, key, skip, hits, importId: o.recordKey };
+    });
+    const token = hash([rows, all.map(x => [x.id, x.rev])]);
+    const result = { ...meta, total: rows.length, add: rows.filter(r => !r.skip).length, stages: group(rows.map(r => r.x)), possible: rows.filter(r => r.hits[0]?.rank > 1).length, missingApplied: rows.filter(r => !r.x.applied).length, token };
+    if (!p.apply)
+        return { ...result, rows };
+    requireOK(p.apply === token, 'Preview changed. Review again.');
+    for (const r of rows)
+        if (!r.skip)
+            run('insert into imports values(?,?)', r.key, save(r.x, r.importId));
+    return result;
+}
