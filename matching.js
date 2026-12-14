@@ -1,4 +1,4 @@
-const lower = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+import { lower } from './fields.js';
 const submitted = row => Boolean(row.applied || !['Saved','Draft','Verify'].includes(row.stage));
 function related(left, right) {
     const words = title => new Set(title.match(/[\p{L}\p{N}]+/gu));
@@ -16,9 +16,11 @@ export function posting(x) {
         }
         if (/(^|\.)(greenhouse\.io|ashbyhq\.com|lever\.co)$/.test(h) && a.length >= 2 && a[0] !== 'embed' && (a[1] !== 'jobs' || a[2]))
             return h.split('.').slice(-2).join('.') + '/' + a[0] + '/' + (id || a[a[1] === 'jobs' ? 2 : 1]);
-        if (h.endsWith('.myworkdayjobs.com'))
-            return h + '/' + a.at(-1).split('_').at(-1);
-        return id ? h + u.pathname + '?' + id : h + u.pathname.replace(/\/(apply)?\/?$/, '') + Array.from(u.searchParams).filter(([k]) => !/^utm_|^gh_src$|^ref$|^source$/.test(k)).sort().map(pair => JSON.stringify(pair)).join('');
+        if (h.endsWith('.myworkdayjobs.com') && a.includes('job')) {
+            const slug = a[a.indexOf('job') + 2] || a[a.indexOf('job') + 1];
+            if (slug?.includes('_')) return h + '/' + slug.split('_').at(-1);
+        }
+        return h + u.pathname.replace(/\/(apply)?\/?$/, '') + Array.from(u.searchParams).filter(([k]) => !/^utm_|^gh_src$|^ref$|^source$/.test(k)).sort().map(pair => JSON.stringify(pair)).join('');
     }
     catch {
         return '';
@@ -27,7 +29,7 @@ export function posting(x) {
 export function matches(x, all) {
     const url = posting(x), c = lower(x.company), r = lower(x.role);
     return all.flatMap(y => {
-        if (x.id === y.id)
+        if (x.id && x.id === y.id)
             return [];
         const same = c && c === lower(y.company), job = same && lower(x.job) && lower(x.job) === lower(y.job);
         const exact = job || url && url === posting(y);

@@ -63,6 +63,12 @@ try {
     assert.equal(call('tasks')[0].title,'Follow up');
     assert.equal(call('list').a.find(r => r.id === assessment.id).review,'');
     assert.equal(call('history',{id:assessment.id}).length,3);
+    const changes = {rows:[{id:assessment.id, rev:assessment.rev+2, stage:'Interview'}]};
+    const proposal = call('updates', changes);
+    assert.equal(proposal.changes[0].before,'Assessment done');
+    assert.equal(call('updates',{...changes,apply:proposal.token}).updated,1);
+    call('updates',{...changes,apply:proposal.token},[],true);
+    assert.equal(call('history',{id:assessment.id}).length,4);
     const rows = Array.from({ length: 10000 }, (_, i) => ({ company: 'Example ' + i, role: 'Designer', key: 'k' + i }));
     assert.equal(apply({ rows: rows.slice(0, 10) }).add, 10);
     assert.equal(apply({ rows: rows.slice(0, 10) }).add, 0);

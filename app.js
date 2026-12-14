@@ -100,6 +100,8 @@ function save(o, importId = null) {
     if (o.id)
         requireOK(prev && prev.rev === o.rev, 'Record changed. Refresh first.');
     const x = normalize({ ...prev, ...o }), id = o.id || importId || randomUUID();
+    if (prev && o.stage !== undefined && o.stage !== prev.stage)
+        requireOK(stages.includes(o.stage), 'Unknown stage');
     if (prev && !x.tasks && prev.tasks) x.tasks = '[]';
     if (prev?.stage === 'Assessment' && x.stage === 'Assessment done' && prev.review === x.review) {
         x.review = '';
@@ -205,6 +207,27 @@ function api(cmd, p = {}) {
         if (p.apply)
             backup();
         return transaction(() => batch(p));
+    }
+    if (cmd === 'updates') {
+        requireOK(Array.isArray(p.rows) && p.rows.length && p.rows.length <= 500);
+        if (p.apply) backup();
+        return transaction(() => {
+            const seen = new Set();
+            const changes = p.rows.map(row => {
+                requireOK(row.id && !seen.has(row.id), 'Provide distinct application IDs');
+                seen.add(row.id);
+                const current = sql('select * from jobs where id=?',row.id).map(read)[0];
+                requireOK(current && row.rev === current.rev, 'Record changed. Refresh first.');
+                requireOK(!row.stage || stages.includes(row.stage), 'Unknown stage');
+                normalize({...current,...row});
+                return { id:row.id, rev:row.rev, before:current.stage, after:row.stage || current.stage,
+                    fields:Object.keys(row).filter(k => !['id','rev'].includes(k)) };
+            });
+            const token = hash([p.rows,changes]);
+            if (!p.apply) return { changes,token };
+            requireOK(p.apply === token, 'Preview changed. Review again.');
+            return { updated:p.rows.map(row => save(row)).length };
+        });
     }
     if (cmd === 'save')
         return transaction(() => save(p));
