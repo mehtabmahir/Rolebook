@@ -6,7 +6,7 @@ dialog.oncancel = e => { if (dirty && !confirm('Discard unsaved changes?'))
 const pages = ['Overview', 'Applications', 'Board', 'Actions', 'Insights', 'Archive', 'Data & backup'];
 let data, page = 1, filter = '', limit = 60, sort = 'applied', pending, drag;
 const h = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", "&#39;");
-const btn = (a, t, id = '', cl = '') => `<button class="${cl}" data-act="${a}" data-id="${h(id)}">${h(t)}</button>`;
+const btn = (a, t, id = '', cl = '') => `<button type="button" class="${cl}" data-act="${a}" data-id="${h(id)}">${h(t)}</button>`;
 const opt = (a, v) => a.map(x => `<option ${x === v ? 'selected' : ''} value="${h(x)}">${h(x || 'All stages')}</option>`).join('');
 async function api(cmd, p = {}) {
     const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Rolebook': '1' }, body: JSON.stringify({ cmd, p }) });
@@ -69,7 +69,7 @@ function draw() {
             s += `<div class="grid">${panel('Needs attention', tasks(a.filter(due).slice(0, 4)) + btn('page', 'All actions →', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
     }
     else if ([1, 2, 5].includes(page)) {
-        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Review due', 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Review due', 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
         if (data.views.length)
             s += '<div class="row">Saved views ' + data.views.map(({name},i) => btn('recall',name,i) + btn('forget','Remove ' + name,i,'link')).join(' ') + '</div>';
         if (!a.length)
@@ -85,7 +85,12 @@ function draw() {
     else if (page === 3)
         s += additional(a) + '<div class="grid">' + ['Overdue', 'Today', 'Assessment without date', 'Upcoming', 'Missing date'].map(k => { const g = a.filter(x => task(x) === k).sort((a, b) => a.review.localeCompare(b.review)); return panel(k + ' · ' + g.length, tasks(g.slice(0, limit)) + more(g)); }).join('') + '</div>';
     else if (page === 4)
-        s += `<p>Current counts across ${a.length} unarchived records. Top ten per group. Applied months use recorded dates only. Unknown dates are separate.</p><div class="grid">${['stage', 'applied', 'source', 'company'].map((k, i) => panel(['Current stages', 'Applications by month', 'Sources', 'Employers'][i], bars(i === 1 ? a.map(x => ({ applied: x.applied.slice(0, 7) })) : a, k))).join('')}</div>`;
+        s += `<div class="cards">${[7,30,90].map(days => {
+            const start = new Date(data.today + 'T12:00:00');
+            start.setDate(start.getDate()-days+1);
+            const from = start.toLocaleDateString('sv-SE');
+            return '<div class="panel">Applied in ' + days + ' days<strong>' + a.filter(x => x.applied >= from && x.applied <= data.today).length + '</strong></div>';
+        }).join('')}<div class="panel">No applied date<strong>${a.filter(x => !x.applied).length}</strong></div></div><p>Current counts across ${a.length} unarchived records. Top ten per group. Applied months use recorded dates only. Unknown dates are separate.</p><div class="grid">${['stage', 'applied', 'source', 'company'].map((k, i) => panel(['Current stages', 'Applications by month', 'Sources', 'Employers'][i], bars(i === 1 ? a.map(x => ({ applied: x.applied.slice(0, 7) })) : a, k))).join('')}</div>`;
     else
         s += panel('Import & export', `<p>Preview an Excel workbook before adding records. Exports contain private information.</p><input type="file" id="file" accept=".xlsx"> ${btn('export', 'Export all')}`) + panel('Recovery', '<p>Snapshots include full history and import keys. Keep a separate encrypted copy.</p>' + btn('backup', 'Create snapshot'));
     view.innerHTML = s;
@@ -106,7 +111,15 @@ async function refresh() {
 }
 function go(n, f = '') { page = n; filter = f; limit = 60; $('#search').value = ''; draw(); }
 const find = id => data.a.find(x => x.id === id);
-async function save(x) { await api('save', x); dialog.close(); await refresh(); toast('Saved'); }
+async function save(x) {
+    const scroll = $('.scroll') || $('.board');
+    const position = [scroll?.scrollLeft || 0, scroll?.scrollTop || 0];
+    await api('save', x);
+    dialog.close();
+    await refresh();
+    ($('.scroll') || $('.board'))?.scrollTo(...position);
+    toast('Saved');
+}
 async function edit(x = {}) {
     const events = x.id ? await api('history', { id: x.id }) : [];
     modal(x.id ? 'Application details' : 'Add application', `<form><div class="grid">${Object.entries(data.fields).filter(([k]) => !['archived', 'updated', 'flags', 'recordKey', 'tasks'].includes(k)).map(([k, t]) => {
@@ -142,6 +155,7 @@ async function preview(p) {
 async function act(a, id) {
     const x = find(id);
     switch (a) {
+        case 'density': return document.body.classList.toggle('compact');
         case 'page': return go(+id);
         case 'filter': return go(1, id === 'Tracked' ? '' : id);
         case 'today':
@@ -215,7 +229,7 @@ async function act(a, id) {
             if (a === 'preview')
                 return preview({ rows });
             const groups = await api('check', { rows });
-            $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl || rows[i].job)} · ${['No match', 'Same employer, different role', 'Possible match', g[0]?.applied || ['Applied','Assessment','Assessment done','Assessment expired','Screening','Interview','Offer','Accepted','Rejected','Withdrawn'].includes(g[0]?.stage) ? 'Previously applied' : g[0]?.stage === 'Saved' ? 'Previously saved' : 'Possible match'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${h(m.location)} · ${h(m.applied)} · ${h(m.why)} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
+            $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl || rows[i].job)} · ${['No match', 'Same employer, different role', 'Possible match', g[0]?.applied || ['Applied','Assessment','Assessment done','Assessment expired','Screening','Interview','Offer','Accepted','Rejected','Withdrawn'].includes(g[0]?.stage) ? 'Previously applied' : g[0]?.stage === 'Saved' ? 'Previously saved' : 'Possible match'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${h(m.location)} · ${h(m.applied)} · ${h(m.why)} ${link(find(m.id), 'source')} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
             return;
         }
         case 'remap': {
@@ -294,6 +308,8 @@ document.ondragover = e => { if (drag)
 document.ondrop = e => { const stage = (e.target instanceof Element ? e.target : null)?.closest('[data-stage]')?.getAttribute('data-stage'); if (stage && drag)
     save({ id: drag, rev: find(drag).rev, stage }).catch(error); };
 document.ondragend = () => drag = null;
-await refresh();
-setInterval(() => { if (!dialog.open && data.today !== new Date().toLocaleDateString('sv-SE'))
+await refresh().catch(() => {
+    view.innerHTML = '<h1>Unable to load Rolebook</h1><p>Check that the local server is running, then reload.</p>';
+});
+setInterval(() => { if (data && !dialog.open && data.today !== new Date().toLocaleDateString('sv-SE'))
     refresh().catch(error); }, 30000);
