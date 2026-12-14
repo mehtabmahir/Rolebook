@@ -12,6 +12,17 @@ const dir = demo ? fs.mkdtempSync(path.join(os.tmpdir(), 'role-demo-')) : proces
 function requireOK(x, msg = 'Invalid input') { if (!x)
     throw Error(msg); }
 requireOK(path.isAbsolute(dir) && !path.resolve(dir).startsWith(root));
+function checkStorage(directory) {
+    let current = path.resolve(directory);
+    while (!fs.existsSync(current)) current = path.dirname(current);
+    current = fs.realpathSync(current);
+    while (true) {
+        requireOK(current !== root && !fs.existsSync(path.join(current, '.git')), 'Storage must be outside source and Git directories');
+        if (current === path.dirname(current)) break;
+        current = path.dirname(current);
+    }
+}
+checkStorage(dir);
 const file = path.join(dir, 'records.sqlite');
 if (!fs.existsSync(file)) {
     requireOK(demo || args.includes('--init'), 'Database missing. Check location or initialize with node app.js --init');
@@ -20,7 +31,7 @@ if (!fs.existsSync(file)) {
 }
 requireOK(!fs.realpathSync(dir).startsWith(root) && !fs.lstatSync(dir).isSymbolicLink() && !(fs.statSync(dir).mode & 63));
 if (fs.existsSync(file))
-    requireOK(fs.statSync(file).size > 0 && !fs.lstatSync(file).isSymbolicLink());
+    requireOK(fs.statSync(file).isFile() && fs.statSync(file).nlink === 1 && !(fs.statSync(file).mode & 63) && fs.statSync(file).size > 0 && !fs.lstatSync(file).isSymbolicLink());
 const db = new DatabaseSync(file, { enableDoubleQuotedStringLiterals: false });
 const sql = (s, ...p) => db.prepare(s).all(...p), run = (s, ...p) => db.prepare(s).run(...p);
 db.exec('PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON');
@@ -35,6 +46,10 @@ CREATE TABLE imports(key TEXT PRIMARY KEY,id TEXT);
 PRAGMA user_version=1; COMMIT`);
 }
 requireOK(sql('pragma user_version')[0].user_version === 1);
+if (!sql("select name from sqlite_master where type='table' and name='views'").length) {
+    if (sql('select 1 from jobs limit 1').length) backup();
+    db.exec('CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, settings TEXT NOT NULL)');
+}
 const stages = 'Saved,Draft,Verify,Applied,Screening,Assessment,Assessment done,Assessment expired,Interview,Offer,Accepted,Rejected,Withdrawn,Closed'.split(',');
 const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key' };
 const keys = Object.keys(fields), lower = x => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -104,6 +119,9 @@ function restore(name) {
         transaction(() => {
             for (const t of ['jobs', 'events', 'imports'])
                 db.exec('delete from ' + t + ';insert into ' + t + ' select * from snap.' + t);
+            db.exec('delete from views');
+            if (sql("select name from snap.sqlite_master where type='table' and name='views'").length)
+                db.exec('insert into views select * from snap.views');
             for (const x of list())
                 normalize(x);
         });
@@ -247,6 +265,15 @@ function batch(p) {
     return result;
 }
 function api(cmd, p = {}) {
+    if (cmd === 'view') {
+        const name = p.name?.trim();
+        requireOK(typeof name === 'string' && name.length && name.length <= 60);
+        if (p.remove === true) return run('delete from views where name=?', name).changes;
+        const { q, filter, sort, page } = p;
+        requireOK([q, filter].every(v => typeof v === 'string' && v.length <= 1000));
+        requireOK(['applied','updated','review','company'].includes(sort) && [1,2,5].includes(page));
+        return run('insert into views values(?,?) on conflict(name) do update set settings=excluded.settings', name, JSON.stringify({ q, filter, sort, page })).changes;
+    }
     if (cmd === 'backup')
         return backup();
     if (cmd === 'restore')
@@ -277,7 +304,7 @@ function api(cmd, p = {}) {
         case 'due': return a.filter(due);
         case 'search': return a.filter(x => lower(Object.values(x).join(' ')).includes(lower(p.q)));
         case 'summary': return { total: a.length, stages: group(a), due: a.filter(due).length };
-        case 'list': return { a, fields, stages, demo, today: today(), recent: sql('select id,at from events order by rowid desc limit 8') };
+        case 'list': return { a, fields, stages, demo, views: sql('select * from views order by name collate nocase'), today: today(), recent: sql('select id,at from events order by rowid desc limit 8') };
         default: throw Error('Unknown command');
     }
 }

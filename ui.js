@@ -4,7 +4,7 @@ dialog.oninput = () => dirty = true;
 dialog.oncancel = e => { if (dirty && !confirm('Discard unsaved changes?'))
     e.preventDefault(); };
 const pages = ['Overview', 'Applications', 'Board', 'Actions', 'Insights', 'Archive', 'Data & backup'];
-let data, page = 0, filter = '', limit = 60, sort = 'applied', pending, drag;
+let data, page = 1, filter = '', limit = 60, sort = 'applied', pending, drag;
 const h = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", "&#39;");
 const btn = (a, t, id = '', cl = '') => `<button class="${cl}" data-act="${a}" data-id="${h(id)}">${h(t)}</button>`;
 const opt = (a, v) => a.map(x => `<option ${x === v ? 'selected' : ''} value="${h(x)}">${h(x || 'All stages')}</option>`).join('');
@@ -40,7 +40,7 @@ function table(a) {
 const more = a => a.length > limit ? btn('more', 'Show more') : '';
 function filtered() {
     const q = $('#search').value.toLowerCase().trim();
-    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!q || x.search.includes(q)) && (!filter || filter === 'Review due' && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => b[sort].localeCompare(a[sort]));
+    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!q || x.search.includes(q)) && (!filter || filter === 'Review due' && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
 }
 function counts(a, k) { const m = new Map(); for (const x of a)
     m.set(x[k] || 'Unknown', (m.get(x[k] || 'Unknown') || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); }
@@ -60,7 +60,9 @@ function draw() {
             s += `<div class="grid">${panel('Needs attention', tasks(a.filter(due).slice(0, 4)) + btn('page', 'All actions →', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
     }
     else if ([1, 2, 5].includes(page)) {
-        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Review due', 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review'], sort)}</select>${a.length} records ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Review due', 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        if (data.views.length)
+            s += '<div class="row">Saved views ' + data.views.map(({name},i) => btn('recall',name,i) + btn('forget','Remove ' + name,i,'link')).join(' ') + '</div>';
         if (!a.length)
             s += panel('No results', 'Try another filter or add an application.');
         else if (page !== 2)
@@ -129,6 +131,26 @@ async function act(a, id) {
     switch (a) {
         case 'page': return go(+id);
         case 'filter': return go(1, id === 'Tracked' ? '' : id);
+        case 'clear': return go(page);
+        case 'remember': {
+            const name = prompt('Name this view')?.trim();
+            if (!name || (data.views.some(v => v.name === name) && !confirm('Replace saved view?'))) return;
+            await api('view', { name, page, filter, sort, q: $('#search').value });
+            return refresh();
+        }
+        case 'forget':
+            if (!confirm('Remove this saved view?')) return;
+            await api('view', { name: data.views[id].name, remove: true });
+            return refresh();
+        case 'recall': {
+            const saved = JSON.parse(data.views[id].settings);
+            page = saved.page;
+            sort = saved.sort;
+            filter = saved.filter;
+            limit = 60;
+            $('#search').value = saved.q;
+            return draw();
+        }
         case 'more':
             limit += 60;
             return draw();
@@ -188,7 +210,7 @@ document.onclick = e => { const b = (e.target instanceof Element ? e.target : nu
     act(b.dataset.act, b.dataset.id).catch(error);
 } };
 $('#collapse').onclick = () => document.body.classList.toggle('small');
-$('#search').oninput = () => { page = 1; filter = ''; limit = 60; draw(); };
+$('#search').oninput = () => { if (![1,2,5].includes(page)) page = 1; limit = 60; draw(); };
 document.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !dialog.open) {
     e.preventDefault();
     $('#search').focus();

@@ -31,6 +31,9 @@ try {
     assert.equal(row.job, '000');
     assert.equal(row.applied, '2023-03-15');
     assert.equal(row.postingUrl, sheet.F8.l.Target);
+    const view = {name:'Priority',page:1,q:'Testing',sort:'company',filter:'Applied'};
+    call('view', view);
+    assert.equal(call('list').views[0].name, view.name);
     const snap = call('backup');
     call('save', { id: row.id, rev: 1, notes: 'Changed', archived: 'yes' });
     call('save', { id: row.id, rev: 1, notes: 'Conflict' }, [], true);
@@ -38,7 +41,10 @@ try {
     assert.equal(call('check', { rows: [{ company: 'Unrelated', job: '000' }] })[0].length, 0);
     assert.equal(call('batch', p).add, 0);
     assert.equal(call('search', { q: 'Changed' }).length, 1);
+    call('view',{name:view.name,remove:true});
+    assert.equal(call('list').views.length,0);
     call('restore', { name: snap });
+    assert.equal(call('list').views[0].name,view.name);
     assert.deepEqual(call('search', { q: 'Tester 0' })[0], row);
     assert.equal(call('history', { id: row.id }).length, 1);
     call('batch', { xlsx: 'bad' }, [], true);
