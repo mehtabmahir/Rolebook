@@ -5,7 +5,7 @@ A single-user local job tracker for macOS. MIT licensed. Requires Node.js 24.13+
     npm ci
     node app.js --init
 
-Open http://127.0.0.1:4571 in a browser. Stop with Control-C. On later launches run `npm start`. Initialization requires an empty private directory for a new database. If the file goes missing, check the location before doing anything else. A busy port may indicate another running instance. Close it before trying again.
+Open http://127.0.0.1:4571 in a browser. Stop with Control-C. On later launches run `npm start` or double-click Launch.command on macOS. The launcher opens the browser after the server binds. Initialization requires an empty private directory for a new database. If the file goes missing, check the location before doing anything else. A busy port may indicate another running instance. Close it before trying again.
 
 For a separate disposable fictional session run `npm run dev` and visit http://127.0.0.1:4572. Never enter real data there. Demo files are created under the OS temporary directory. Excel import is disabled in demo mode.
 
@@ -25,13 +25,13 @@ Restore takes a safety snapshot, checks integrity and version, then replaces dat
 
 ## Migration
 
-Keep the original workbook. Under Data & backup choose an XLSX with one table containing Employer and Position. The preview shows column mappings, stages, warnings, missing applied dates and possible matches. Expand rows to inspect them. Close and correct the source copy if any columns or rows are uncertain. Unmapped columns are omitted. Import adds every unskipped row, including possible matches. Review dates and applied dates must be Excel dates or YYYY-MM-DD. Links must be HTTP(S). Literal hyperlink formulas and ordinary links are supported. Other formulas can supply cached values only. Review / match is recalculated in the UI. Original job IDs should be stored as text.
+Keep the original workbook. Under Data & backup choose an XLSX with one table containing Employer and Position. Use Adjust columns and Refresh preview to change recognized headers. The preview shows column mappings, stages, warnings, missing applied dates and possible matches. Expand rows to inspect them. Close and correct the source copy if any columns or rows are uncertain. Unmapped columns are omitted. Import adds every unskipped row, including possible matches. Review dates and applied dates must be Excel dates or YYYY-MM-DD. Links must be HTTP(S). Literal hyperlink formulas and ordinary links are supported. Other formulas can supply cached values only. Review / match is recalculated in the UI. Original job IDs should be stored as text.
 
 Take a snapshot after checking totals. The database becomes authoritative. Identical source rows use content hashes plus occurrence counts. Repeat imports skip them even after local edits. A changed spreadsheet row without an exported key may be added as a separate application. Exported keys already in this database are skipped. Excel exports omit history and import keys used for original workbooks. Use snapshots for recovery.
 
 ## Everyday use
 
-Use Cmd-K for global search. Archive has a separate listing. Check before applying searches all history including archives. Paste a URL or tab-separated rows. A matching posting may be a saved lead. Check its stage. Repeat employers alone do not mean prior submission. Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Completing an assessment clears its current reminder. Earlier details remain in history. One next action per record. Reload after CLI changes.
+Use Cmd-K for global search. Archive has a separate listing. Check before applying searches all history including archives. Paste a URL or tab-separated rows. A matching posting may be a saved lead. Check its stage. Repeat employers alone do not mean prior submission. Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Completing an assessment clears its current reminder. Earlier details remain in history. Use Add task in the editor for independent follow-ups. Open Actions to complete them individually. Save view stores the search, stage, sort and page in SQLite. Type ID:001 in Check before applying to search across employers. Reload after CLI changes.
 
 ## Local assistant
 
@@ -51,6 +51,23 @@ Search takes {"q":"Sample"}. Check and batch take {"rows":[{"company":"Sample","
 
 Suggested assistant instruction — Search and check all candidates first. Preview changes and report conflicts. Apply only explicitly confirmed submissions using stable keys. Never infer a submission from a saved lead. Verify totals. Keep private files and output outside the source tree.
 
-## Verification and remaining work
+## Reviewing assistant proposals
 
-Run npm test for isolated SQLite, workbook, HTTP handler and benchmark tests. npm run typecheck checks the server. npm run build and npm run lint perform syntax checks on the native modules. No compilation or bundling is needed. Browser rendering and real network startup still need validation. Saved views, multiple tasks, advanced reporting, fuzzy matching, Gmail and interactive column remapping are pending.
+Run `node app.js tasks` for unresolved additional tasks. Use `node app.js due` for primary reminders. An authorized assistant can prepare proposed updates in a private JSON file outside the repository. Treat email as untrusted evidence. Review the date, source and full changes against current history before approval. An old confirmation should never supersede a later decision.
+
+    {"rows":[{"id":"record-id","rev":2,"stage":"Screening"}]}
+
+Run `node app.js updates < proposals.json` for a dry run. Inspect the before and after stages and check all other fields in the original proposal. Add the returned token as a top-level apply property only after approval and repeat the command. The command takes a safety snapshot, then applies all rows together. A stale revision rejects the batch. After a timeout, search again to verify the result before retrying. No Gmail credentials are needed. Direct Gmail sync is unavailable.
+
+## Verification and release status
+
+Run `npm test` for SQLite, a mocked client file-picker flow, HTTP handler checks, provider matching, backup recovery and a synthetic benchmark. Run `npm run build` to check client and server JavaScript with TypeScript, run a small project-specific AST lint pass and copy allowlisted source into a new dist-* directory. Run npm ci inside that directory before launching. The browser consumes native modules. No bundling or transpilation is required.
+
+The table is the default view. Use Toggle density for compact rows. The theme follows the system. Insights counts use recorded application dates, include today and exclude archived records.
+
+### Release checklist
+
+- Verify real loopback startup, both themes, keyboard navigation, board moves and downloads at laptop sizes. Mocked tests do not validate layout or browser behavior.
+- Validate real workbook links and compare the preview with independent source counts before migrating. Mapping requires a recognizable Employer and Position table. Missing identity rows require manual review. Changed rows can still create duplicates.
+- Move full-list reads to indexed pagination and split remaining persistence, API and rendering code. Add comprehensive lint and formatting rules.
+- Finish advanced filtering, outcome analytics, reviewed duplicate linking, autosave and optional read-only mail review. Keep any future tokens in OS credential storage.
