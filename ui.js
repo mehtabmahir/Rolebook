@@ -151,10 +151,11 @@ async function act(a, id) {
         case 'done': return save({ id, rev: x.rev, next: '', review: '', stage: x.stage === 'Assessment' ? 'Assessment done' : x.stage });
         case 'backup': return toast('Created ' + await api('backup'));
         case 'batch':
-        case 'check': return modal(a === 'check' ? 'Check before applying' : 'Add batch', `<p>One URL or one tab-separated row per line. Paste columns in order starting with employer, position, job ID, posting URL, location and stage.</p><textarea aria-label="Rows"></textarea>${btn(a === 'batch' ? 'preview' : 'match', a === 'batch' ? 'Preview' : 'Check history')}<div id="results"></div>`);
+        case 'check': return modal(a === 'check' ? 'Check before applying' : 'Add batch', `<p>For a history check, use ID:001 to search across employers. One URL or one tab-separated row per line. Paste columns in order starting with employer, position, job ID, posting URL, location and stage.</p><textarea aria-label="Rows"></textarea>${btn(a === 'batch' ? 'preview' : 'match', a === 'batch' ? 'Preview' : 'Check history')}<div id="results"></div>`);
         case 'preview':
         case 'match': {
             const rows = $('textarea').value.split(/\r?\n/).filter(t => t.trim()).map(line => {
+                if (a === 'match' && /^id:/i.test(line)) return { job: line.slice(3).trim() };
                 if (/^https?:\/\/\S+$/i.test(line))
                     return { postingUrl: line, role: 'Link' };
                 const [company, role, job, postingUrl, location, stage] = line.split('\t');
@@ -163,7 +164,7 @@ async function act(a, id) {
             if (a === 'preview')
                 return preview({ rows });
             const groups = await api('check', { rows });
-            $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl)} · ${['No match', 'Same employer', 'Possible match', 'Matching posting or ID'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${m.why} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
+            $('#results').innerHTML = groups.map((g, i) => `<h2>${h(rows[i].company || rows[i].postingUrl || rows[i].job)} · ${['No match', 'Same employer, different role', 'Possible match', g[0]?.applied || ['Applied','Assessment','Assessment done','Assessment expired','Screening','Interview','Offer','Accepted','Rejected','Withdrawn'].includes(g[0]?.stage) ? 'Previously applied' : g[0]?.stage === 'Saved' ? 'Previously saved' : 'Possible match'][g[0]?.rank || 0]}</h2>${g.map(m => `<div class="item">${open(m)} · ${h(m.role)} · ${h(m.stage)} · ${h(m.location)} · ${h(m.applied)} · ${h(m.why)} ${find(m.id).archived ? '· Archived' : ''}</div>`).join('')}`).join('');
             return;
         }
         case 'apply':
