@@ -1,0 +1,62 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID, createHash } from 'node:crypto';
+import X from '@e965/xlsx';
+process.umask(0o077);
+const args = process.argv.slice(2), demo = args.includes('--demo'), root = import.meta.dirname;
+const dir = demo ? fs.mkdtempSync(path.join(os.tmpdir(), 'role-demo-')) : process.env.ROLEBOOK_HOME || path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support' : '.local/share', 'Rolebook');
+function requireOK(x, msg = 'Invalid input') { if (!x)
+    throw Error(msg); }
+requireOK(path.isAbsolute(dir) && !path.resolve(dir).startsWith(root));
+const file = path.join(dir, 'records.sqlite');
+if (!fs.existsSync(file)) {
+    requireOK(demo || args.includes('--init'), 'Database missing. Check location or initialize with node app.js --init');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    requireOK(!fs.readdirSync(dir).length, 'Choose an empty private directory');
+}
+requireOK(!fs.realpathSync(dir).startsWith(root) && !fs.lstatSync(dir).isSymbolicLink() && !(fs.statSync(dir).mode & 63));
+if (fs.existsSync(file))
+    requireOK(fs.statSync(file).size > 0 && !fs.lstatSync(file).isSymbolicLink());
+const db = new DatabaseSync(file, { enableDoubleQuotedStringLiterals: false });
+const sql = (s, ...p) => db.prepare(s).all(...p), run = (s, ...p) => db.prepare(s).run(...p);
+db.exec('PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON');
+if (!sql('pragma user_version')[0].user_version) {
+    requireOK(demo || args.includes('--init'), 'Unknown database');
+    db.exec(`BEGIN;
+CREATE TABLE jobs(id TEXT PRIMARY KEY, data TEXT, rev INTEGER);
+CREATE INDEX company ON jobs(json_extract(data,'$.company'));
+CREATE TABLE events(id TEXT,at TEXT,before TEXT,after TEXT);
+CREATE INDEX timeline ON events(id,at);
+CREATE TABLE imports(key TEXT PRIMARY KEY,id TEXT);
+PRAGMA user_version=1; COMMIT`);
+}
+requireOK(sql('pragma user_version')[0].user_version === 1);
+const stages = 'Saved,Draft,Verify,Applied,Screening,Assessment,Assessment done,Assessment expired,Interview,Offer,Accepted,Rejected,Withdrawn,Closed'.split(',');
+const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key' };
+const keys = Object.keys(fields), lower = x => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const today = () => new Date().toLocaleDateString('sv-SE');
+const closed = x => ['Rejected', 'Accepted', 'Closed', 'Withdrawn'].includes(x.stage);
+function due(x) { return !x.archived && !closed(x) && (x.review ? x.review <= today() : x.stage === 'Assessment'); }
+function normalize(o) {
+    requireOK(o && typeof o === 'object' && Object.keys(o).every(k => keys.includes(k) || ['id', 'rev', 'key'].includes(k)), 'Unknown fields');
+    const x = {};
+    for (const k of keys)
+        if (k !== 'flags' && k !== 'recordKey') {
+            let v = o[k] ?? '';
+            if (k === 'archived')
+                v = ['yes', 'true', '1'].includes(lower(v)) ? 'yes' : '';
+            requireOK(typeof v === 'string' && v.length <= 32000, 'Expected text');
+            if (v && ['review', 'applied'].includes(k))
+                requireOK(/^\d{4}-\d\d-\d\d$/.test(v) && new Date(v + 'T00:00Z').toISOString().startsWith(v), 'Invalid calendar date');
+            if (k.endsWith('Url') && v)
+                requireOK(/^https?:\/\//i.test(v) && URL.canParse(v), 'Invalid link');
+            x[k] = v;
+        }
+    requireOK(lower(x.company) || lower(x.role), 'Employer or position required');
+    x.stage ||= 'Saved';
+    return x;
+}
