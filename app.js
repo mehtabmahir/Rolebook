@@ -271,3 +271,92 @@ function batch(p) {
             run('insert into imports values(?,?)', r.key, save(r.x, r.importId));
     return result;
 }
+function api(cmd, p = {}) {
+    if (cmd === 'backup')
+        return backup();
+    if (cmd === 'restore')
+        return restore(p.name);
+    if (cmd === 'batch') {
+        requireOK(!demo || !p.xlsx, 'Open the regular tracker to import Excel.');
+        if (p.apply)
+            backup();
+        return transaction(() => batch(p));
+    }
+    if (cmd === 'save')
+        return transaction(() => save(p));
+    if (cmd === 'history')
+        return sql('select * from events where id=? order by rowid desc', p.id);
+    if (cmd === 'undo')
+        return transaction(() => {
+            const e = sql('select * from events where id=? order by rowid desc limit 1', p.id)[0];
+            requireOK(e?.before, 'No prior edit');
+            return save({ ...JSON.parse(String(e.before)), rev: p.rev });
+        });
+    const a = list();
+    switch (cmd) {
+        case 'check': return p.rows.map(x => matches(normalize({ ...x, role: x.role || (!x.company ? 'Link' : '') }), a));
+        case 'export': {
+            const ids = p.ids && new Set(p.ids);
+            return exportFile(ids ? a.filter(x => ids.has(x.id)) : a);
+        }
+        case 'due': return a.filter(due);
+        case 'search': return a.filter(x => lower(Object.values(x).join(' ')).includes(lower(p.q)));
+        case 'summary': return { total: a.length, stages: group(a), due: a.filter(due).length };
+        case 'list': return { a, fields, stages, demo, today: today(), recent: sql('select id,at from events order by rowid desc limit 8') };
+        default: throw Error('Unknown command');
+    }
+}
+if (demo)
+    transaction(() => { for (let i = 0; i < 36; i++)
+        save({ company: ['Lumen Works', 'Orbit Grove', 'Indigo Mill', 'Fern Studio', 'Cobalt Vale'][i % 5], role: ['Product Designer', 'Systems Engineer', 'Data Analyst', 'Project Coordinator'][i % 4], stage: stages[i % 12], location: i % 2 ? 'Remote' : 'Portland', pay: i % 2 ? '$32/hr' : '$86,000/year', applied: new Date(Date.now() - i * 86400000).toLocaleDateString('sv-SE'), review: i % 3 ? '' : today(), next: i % 3 ? '' : 'Follow up', job: String(i) }); });
+const cmd = args.find(a => !a.startsWith('--'));
+if (cmd && !cmd.startsWith('--')) {
+    try {
+        const p = cmd === 'import' ? { xlsx: fs.readFileSync(args[1]).toString('base64'), apply: args[2] } : ['summary', 'backup', 'due', 'export'].includes(cmd) ? {} : JSON.parse(fs.readFileSync(0, 'utf8'));
+        const out = api(cmd === 'import' ? 'batch' : cmd, p);
+        if (cmd === 'export')
+            fs.writeFileSync(path.join(dir, 'export-' + Date.now() + '.xlsx'), Buffer.from(out, 'base64'), { flag: 'wx' });
+        else
+            console.log(JSON.stringify(out));
+    }
+    catch (e) {
+        console.error('Command failed. Check fields, revision and preview token.');
+        process.exitCode = 1;
+    }
+}
+else {
+    const host = '127.0.0.1:' + (demo ? 4572 : 4571);
+    const server = http.createServer(async (req, res) => {
+        res.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        const end = (code, data = String()) => { res.statusCode = code; res.end(data); };
+        if (req.headers.host !== host || req.headers.origin && req.headers.origin !== 'http://' + host)
+            return end(403);
+        if (req.method === 'GET' && ['/', '/ui.js', '/style.css'].includes(req.url)) {
+            res.setHeader('Content-Type', ({ '/': 'text/html', '/ui.js': 'text/javascript', '/style.css': 'text/css' })[req.url] + ';charset=utf-8');
+            return end(200, fs.readFileSync(path.join(root, req.url === '/' ? 'index.html' : req.url)).toString());
+        }
+        if (req.method !== 'POST' || req.url !== '/api' || req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json' || req.headers['x-rolebook'] !== '1')
+            return end(403);
+        res.setHeader('Content-Type', 'application/json');
+        try {
+            const chunks = [];
+            let n = 0;
+            for await (const b of req) {
+                n += b.length;
+                requireOK(n < 24000000);
+                chunks.push(b);
+            }
+            const { cmd, p } = JSON.parse(Buffer.concat(chunks).toString());
+            requireOK(cmd !== 'restore');
+            end(200, JSON.stringify(api(cmd, p)));
+        }
+        catch (e) {
+            end(400, JSON.stringify({ error: e.constructor === Error && !('code' in e) ? e.message : 'Unable to process request' }));
+        }
+    });
+    server.on('error', e => { console.error('code' in e && e.code === 'EADDRINUSE' ? 'Port busy. Check for an existing session.' : 'Cannot start loopback server.'); process.exitCode = 1; });
+    server.listen(Number(host.split(':')[1]), '127.0.0.1', () => console.log('http://' + host));
+}
