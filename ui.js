@@ -47,6 +47,15 @@ function counts(a, k) { const m = new Map(); for (const x of a)
 function panel(title, s) { return `<div class="panel"><h2>${h(title)}</h2>${s || '<p>Nothing here yet</p>'}</div>`; }
 function bars(a, k) { return counts(a, k).slice(0, 10).map(([t, n]) => `<div class="item">${h(t)} · ${n}<progress value="${n}" max="${a.length}"></progress></div>`).join(''); }
 function tasks(a) { return a.map(x => `<div class="item">${open(x)} · ${h(x.role)}<br>${h(x.next || x.stage)} · ${h(x.review || task(x))} ${btn('done', 'Complete', x.id)}</div>`).join(''); }
+function taskEditor(t = { title: '', date: '', done: false }) {
+    return `<div class="row" data-task><input aria-label="Task" required maxlength="300" value="${h(t.title)}"><input aria-label="Due date" type="date" value="${h(t.date)}"><label>Done <input type="checkbox" ${t.done ? 'checked' : ''}></label>${btn('removeTask','Remove')}</div>`;
+}
+function additional(rows) {
+    const items = rows.flatMap(x => JSON.parse(x.tasks || '[]').map((t,i) => ({x,t,i})))
+        .filter(({t}) => !t.done).sort((a,b) => (a.t.date || 'z').localeCompare(b.t.date || 'z'));
+    return items.length ? panel('Additional tasks · ' + items.length, items.map(({x,t,i}) =>
+        `<div class="item">${open(x)} · ${h(t.title)} · ${h(t.date || 'No date')} ${t.date && t.date <= data.today ? '· Due' : ''} ${btn('finish', 'Complete', x.id + ':' + i)}</div>`).join('')) : '';
+}
 function draw() {
     $('nav').innerHTML = pages.map((p, i) => `<button class="${page === i ? 'selected' : ''}" title="${p}" data-act="page" data-id="${i}"><i>${['⌂', '☷', '▥', '◷', '◫', '▤', '⚙'][i]}</i><span>${p}</span></button>`).join('');
     const a = filtered(), stages = [...new Set([...data.stages, ...data.a.map(x => x.stage)])];
@@ -74,7 +83,7 @@ function draw() {
             }).join('') + '</div>';
     }
     else if (page === 3)
-        s += '<div class="grid">' + ['Overdue', 'Today', 'Assessment without date', 'Upcoming', 'Missing date'].map(k => { const g = a.filter(x => task(x) === k).sort((a, b) => a.review.localeCompare(b.review)); return panel(k + ' · ' + g.length, tasks(g.slice(0, limit)) + more(g)); }).join('') + '</div>';
+        s += additional(a) + '<div class="grid">' + ['Overdue', 'Today', 'Assessment without date', 'Upcoming', 'Missing date'].map(k => { const g = a.filter(x => task(x) === k).sort((a, b) => a.review.localeCompare(b.review)); return panel(k + ' · ' + g.length, tasks(g.slice(0, limit)) + more(g)); }).join('') + '</div>';
     else if (page === 4)
         s += `<p>Current counts across ${a.length} unarchived records. Top ten per group. Applied months use recorded dates only. Unknown dates are separate.</p><div class="grid">${['stage', 'applied', 'source', 'company'].map((k, i) => panel(['Current stages', 'Applications by month', 'Sources', 'Employers'][i], bars(i === 1 ? a.map(x => ({ applied: x.applied.slice(0, 7) })) : a, k))).join('')}</div>`;
     else
@@ -100,14 +109,18 @@ const find = id => data.a.find(x => x.id === id);
 async function save(x) { await api('save', x); dialog.close(); await refresh(); toast('Saved'); }
 async function edit(x = {}) {
     const events = x.id ? await api('history', { id: x.id }) : [];
-    modal(x.id ? 'Application details' : 'Add application', `<form><div class="grid">${Object.entries(data.fields).filter(([k]) => !['archived', 'updated', 'flags', 'recordKey'].includes(k)).map(([k, t]) => {
+    modal(x.id ? 'Application details' : 'Add application', `<form><div class="grid">${Object.entries(data.fields).filter(([k]) => !['archived', 'updated', 'flags', 'recordKey', 'tasks'].includes(k)).map(([k, t]) => {
         const v = h(x[k]);
         return `<label class="${k === 'notes' ? 'wide' : ''}">${t}${k === 'notes' ? `<textarea name="notes">${v}</textarea>` : k === 'stage' ? `<select name="stage">${opt([...new Set([...data.stages, x.stage || 'Saved'])], x.stage)}</select>` : `<input name="${k}" type="${['applied', 'review'].includes(k) ? 'date' : 'text'}" value="${v}">`}</label>`;
-    }).join('')}</div><div class="row"><button class="primary">Save application</button>${x.id ? btn('archive', x.archived ? 'Restore' : 'Archive', x.id) + btn('undo', 'Undo last edit', x.id) : ''}</div></form>${x.id ? `<p>${task(x)} ${h(x.flag)} · ${link(x, 'posting')} · ${link(x, 'source')}</p><h2>History</h2>` : ''}${events.map(e => `<details><summary>${h(JSON.parse(e.after).stage)} · ${h(new Date(e.at).toLocaleString())}</summary><pre>${h(JSON.stringify(JSON.parse(e.after), null, 2))}</pre></details>`).join('')}`);
+    }).join('')}</div><h2>Additional tasks</h2><div id="tasks">${JSON.parse(x.tasks || '[]').map(taskEditor).join('')}</div><div class="row">${btn('newTask','Add task')} ${btn('today','Applied today')}</div><div class="row"><button class="primary">Save application</button>${x.id ? btn('archive', x.archived ? 'Restore' : 'Archive', x.id) + btn('undo', 'Undo last edit', x.id) : ''}</div></form>${x.id ? `<p>${task(x)} ${h(x.flag)} · ${link(x, 'posting')} · ${link(x, 'source')}</p><h2>History</h2>` : ''}${events.map(e => `<details><summary>${h(JSON.parse(e.after).stage)} · ${h(new Date(e.at).toLocaleString())}</summary><pre>${h(JSON.stringify(JSON.parse(e.after), null, 2))}</pre></details>`).join('')}`);
     $('form').onsubmit = async (e) => {
         e.preventDefault();
         try {
             const o = Object.fromEntries(new FormData(e.target));
+            o.tasks = JSON.stringify(Array.from(document.querySelectorAll('[data-task]'), row => {
+                const [title,date,done] = row.querySelectorAll('input');
+                return { title:title.value, date:date.value, done:done.checked };
+            }));
             if (x.id) {
                 o.id = x.id;
                 o.rev = x.rev;
@@ -131,6 +144,22 @@ async function act(a, id) {
     switch (a) {
         case 'page': return go(+id);
         case 'filter': return go(1, id === 'Tracked' ? '' : id);
+        case 'today':
+            dirty = true;
+            $('[name=stage]').value = 'Applied';
+            $('[name=applied]').value = data.today;
+            return;
+        case 'newTask':
+            dirty = true;
+            $('#tasks').insertAdjacentHTML('beforeend', taskEditor());
+            return;
+        case 'finish': {
+            const [key,index] = id.split(':');
+            const record = find(key);
+            const tasks = JSON.parse(record.tasks);
+            tasks[index].done = true;
+            return save({ id:key, rev:record.rev, tasks:JSON.stringify(tasks) });
+        }
         case 'clear': return go(page);
         case 'remember': {
             const name = prompt('Name this view')?.trim();
@@ -207,6 +236,11 @@ async function act(a, id) {
 }
 document.onclick = e => { const b = (e.target instanceof Element ? e.target : null)?.closest('[data-act]'); if (b instanceof HTMLElement) {
     e.preventDefault();
+    if (b.dataset.act === 'removeTask') {
+        dirty = true;
+        b.closest('[data-task]').remove();
+        return;
+    }
     act(b.dataset.act, b.dataset.id).catch(error);
 } };
 $('#collapse').onclick = () => document.body.classList.toggle('small');

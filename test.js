@@ -55,6 +55,13 @@ try {
     assert.equal(apply({ xlsx }).add, 14);
     assert.deepEqual(call('search', { q: 'Tester 0' })[0].postingUrl, row.postingUrl);
     assert.equal(call('search', { q: 'Tester 0' })[0].notes, '=1+1');
+    const assessment = call('due').find(r => r.stage === 'Assessment');
+    const tasks = JSON.stringify([{title:'Follow up',date:'',done:false}]);
+    call('save', {id:assessment.id,rev:assessment.rev,tasks,review:'2030-01-01'});
+    call('save', {id:assessment.id,rev:assessment.rev+1,stage:'Assessment done'});
+    assert.equal(call('tasks')[0].title,'Follow up');
+    assert.equal(call('list').a.find(r => r.id === assessment.id).review,'');
+    assert.equal(call('history',{id:assessment.id}).length,3);
     const rows = Array.from({ length: 10000 }, (_, i) => ({ company: 'Example ' + i, role: 'Designer', key: 'k' + i }));
     assert.equal(apply({ rows: rows.slice(0, 10) }).add, 10);
     assert.equal(apply({ rows: rows.slice(0, 10) }).add, 0);

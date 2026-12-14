@@ -51,7 +51,7 @@ if (!sql("select name from sqlite_master where type='table' and name='views'").l
     db.exec('CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, settings TEXT NOT NULL)');
 }
 const stages = 'Saved,Draft,Verify,Applied,Screening,Assessment,Assessment done,Assessment expired,Interview,Offer,Accepted,Rejected,Withdrawn,Closed'.split(',');
-const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key' };
+const fields = { company: 'Employer', role: 'Position', stage: 'Stage', applied: 'Applied on', next: 'Next step', review: 'Review on', flags: 'Review / match', location: 'Location', pay: 'Listed pay', source: 'Source', posting: 'Posting', job: 'Job ID', updated: 'Updated', notes: 'Notes', contact: 'Contact', tags: 'Tags', sourceUrl: 'Source URL', postingUrl: 'Posting URL', archived: 'Archived', recordKey: 'Record key', tasks: 'Additional tasks' };
 const keys = Object.keys(fields), lower = x => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const today = () => new Date().toLocaleDateString('sv-SE');
@@ -70,6 +70,15 @@ function normalize(o) {
                 requireOK(/^\d{4}-\d\d-\d\d$/.test(v) && new Date(v + 'T00:00Z').toISOString().startsWith(v), 'Invalid calendar date');
             if (k.endsWith('Url') && v)
                 requireOK(/^https?:\/\//i.test(v) && URL.canParse(v), 'Invalid link');
+            if (k === 'tasks') {
+                if (!v) continue;
+                const tasks = JSON.parse(v);
+                requireOK(Array.isArray(tasks) && tasks.length <= 100 && tasks.every(t =>
+                    typeof t.title === 'string' && t.title.trim() && t.title.length <= 300 &&
+                    typeof t.date === 'string' && (!t.date || (/^\d{4}-\d\d-\d\d$/.test(t.date) && new Date(t.date+'T00:00Z').toISOString().startsWith(t.date))) &&
+                    typeof t.done === 'boolean'), 'Invalid additional task');
+                if (!tasks.length) continue;
+            }
             x[k] = v;
         }
     requireOK(lower(x.company) || lower(x.role), 'Employer or position required');
@@ -92,6 +101,7 @@ function save(o, importId = null) {
     if (o.id)
         requireOK(prev && prev.rev === o.rev, 'Record changed. Refresh first.');
     const x = normalize({ ...prev, ...o }), id = o.id || importId || randomUUID();
+    if (prev && !x.tasks && prev.tasks) x.tasks = '[]';
     if (prev?.stage === 'Assessment' && x.stage === 'Assessment done' && prev.review === x.review) {
         x.review = '';
         if (prev.next === x.next)
@@ -211,7 +221,7 @@ function exportFile(items) {
             cell.l = { Target: x[k + 'Url'] };
         sheet[X.utils.encode_cell({ r: i + 1, c: j })] = cell;
     }));
-    sheet['!ref'] = 'A1:T' + (items.length + 1);
+    sheet['!ref'] = 'A1:' + X.utils.encode_col(keys.length - 1) + (items.length + 1);
     sheet['!cols'] = keys.map(k => ({ wch: k === 'notes' ? 60 : 23 }));
     sheet['!autofilter'] = { ref: sheet['!ref'] };
     const b = X.utils.book_new();
@@ -301,6 +311,8 @@ function api(cmd, p = {}) {
             const ids = p.ids && new Set(p.ids);
             return exportFile(ids ? a.filter(x => ids.has(x.id)) : a);
         }
+        case 'tasks': return a.filter(x => !x.archived).flatMap(x => JSON.parse(x.tasks || '[]')
+            .filter(t => !t.done).map(t => ({id:x.id, company:x.company, role:x.role, ...t})));
         case 'due': return a.filter(due);
         case 'search': return a.filter(x => lower(Object.values(x).join(' ')).includes(lower(p.q)));
         case 'summary': return { total: a.length, stages: group(a), due: a.filter(due).length };
