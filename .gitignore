@@ -1,0 +1,14 @@
+node_modules/
+*.db*
+*.sqlite*
+*.xls*
+*.csv
+*.jsonl
+.env*
+*.log
+*.zip
+private/
+*.pem
+*.bak
+*.json
+!package*.json
