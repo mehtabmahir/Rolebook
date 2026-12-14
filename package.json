@@ -1,14 +1,14 @@
 {
   "name": "rolebook",
   "version": "1.0.0",
-  "description": "",
+  "description": "Local-first job application tracker with SQLite and Excel migration",
   "main": "app.js",
   "scripts": {
     "test": "node matching-test.js && node request-test.js && node ui-test.js && node test.js",
     "start": "node app.js",
     "dev": "node app.js --demo",
-    "build": "node --check app.js && node --check ui.js",
-    "lint": "npm run build",
+    "build": "npm run typecheck && npm run lint && node build.js",
+    "lint": "node build.js --lint",
     "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target esnext --module nodenext app.js ui.js"
   },
   "keywords": [],

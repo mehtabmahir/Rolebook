@@ -1,4 +1,5 @@
 import { matches, posting } from './matching.js';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -283,5 +284,11 @@ else {
         }
     });
     server.on('error', e => { console.error('code' in e && e.code === 'EADDRINUSE' ? 'Port busy. Check for an existing session.' : 'Cannot start loopback server.'); process.exitCode = 1; });
-    server.listen(Number(host.split(':')[1]), '127.0.0.1', () => console.log('http://' + host));
+    server.listen(Number(host.split(':')[1]), '127.0.0.1', () => {
+        console.log('http://' + host);
+        if (args.includes('--open') && process.platform === 'darwin')
+            execFile('/usr/bin/open', ['http://' + host], error => {
+                if (error) console.error('Open the printed local address manually.');
+            });
+    });
 }
