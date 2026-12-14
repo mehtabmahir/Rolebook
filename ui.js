@@ -182,7 +182,7 @@ async function act(a, id) {
         }
     }
 }
-document.onclick = e => { const b = e.target.closest('[data-act]'); if (b) {
+document.onclick = e => { const b = (e.target instanceof Element ? e.target : null)?.closest('[data-act]'); if (b instanceof HTMLElement) {
     e.preventDefault();
     act(b.dataset.act, b.dataset.id).catch(error);
 } };
@@ -194,9 +194,11 @@ document.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !di
 } };
 document.onchange = async ({ target: t }) => {
     try {
-        if (t.id === 'file' && t.files.length) {
+        if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
+        if (t instanceof HTMLInputElement && t.id === 'file' && t.files.length) {
             const reader = new FileReader();
-            reader.onload = () => preview(reader.result.split(',')[1]).catch(error);
+            reader.onload = () => preview({ xlsx: String(reader.result).split(',')[1] }).catch(error);
+            reader.onerror = () => toast('Could not read workbook');
             reader.readAsDataURL(t.files[0]);
             t.value = '';
         }
@@ -219,10 +221,10 @@ document.onchange = async ({ target: t }) => {
         error(e);
     }
 };
-document.ondragstart = e => drag = e.target.closest('[data-card]')?.dataset.card;
+document.ondragstart = e => drag = (e.target instanceof Element ? e.target : null)?.closest('[data-card]')?.getAttribute('data-card');
 document.ondragover = e => { if (drag)
     e.preventDefault(); };
-document.ondrop = e => { const stage = e.target.closest('[data-stage]')?.dataset.stage; if (stage && drag)
+document.ondrop = e => { const stage = (e.target instanceof Element ? e.target : null)?.closest('[data-stage]')?.getAttribute('data-stage'); if (stage && drag)
     save({ id: drag, rev: find(drag).rev, stage }).catch(error); };
 document.ondragend = () => drag = null;
 await refresh();

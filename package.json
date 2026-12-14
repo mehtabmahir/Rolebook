@@ -4,12 +4,12 @@
   "description": "",
   "main": "app.js",
   "scripts": {
-    "test": "node request-test.js && node test.js",
+    "test": "node request-test.js && node ui-test.js && node test.js",
     "start": "node app.js",
     "dev": "node app.js --demo",
     "build": "node --check app.js && node --check ui.js",
     "lint": "npm run build",
-    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target esnext --module nodenext app.js"
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target esnext --module nodenext app.js ui.js"
   },
   "keywords": [],
   "author": "",
