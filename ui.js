@@ -60,8 +60,8 @@ function actions(items) {
             item.kind === 'lead' ? btn('open', 'Review job', x.id) : btn('done', 'Complete reminder', x.id);
         const links = (x.postingUrl ? link({ ...x, posting: 'Open job posting ↗' }, 'posting') : '') +
             (x.sourceUrl && x.sourceUrl !== x.postingUrl ? link({ ...x, source: /^https:\/\/mail\.google\.com\//i.test(x.sourceUrl) ? 'Open email ↗' : 'View source ↗' }, 'source') : '');
-        const location = `<div class="workflow-location">Location: ${h(x.location || 'Not recorded')}</div>`;
-        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}${location}<strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small><div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links}${action}</div></div>`;
+        const details = `<div class="workflow-location">Location: ${h(x.location || 'Not recorded')}</div><div class="workflow-pay">Listed pay: ${h(x.pay || 'Not recorded')}</div>`;
+        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}${details}<strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small><div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links}${action}</div></div>`;
     }).join('');
 }
 function taskEditor(t = { title: '', date: '', done: false }) {
