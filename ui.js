@@ -58,7 +58,9 @@ function actions(items) {
         const x = find(item.recordId);
         const action = item.kind === 'task' ? btn('finish', 'Complete task', x.id + ':' + item.taskIndex) :
             item.kind === 'lead' ? btn('open', 'Review job', x.id) : btn('done', 'Complete reminder', x.id);
-        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}<br><strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small>${action}</div>`;
+        const links = (x.postingUrl ? link({ ...x, posting: 'Open job posting ↗' }, 'posting') : '') +
+            (x.sourceUrl && x.sourceUrl !== x.postingUrl ? link({ ...x, source: /^https:\/\/mail\.google\.com\//i.test(x.sourceUrl) ? 'Open email ↗' : 'View source ↗' }, 'source') : '');
+        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}<br><strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small><div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links}${action}</div></div>`;
     }).join('');
 }
 function taskEditor(t = { title: '', date: '', done: false }) {
