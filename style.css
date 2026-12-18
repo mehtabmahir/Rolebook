@@ -10,6 +10,7 @@ dialog [data-task] input{width:auto;min-width:0}dialog [data-task] input:first-c
 #history-check button{margin:12px 0}
 #history-check .grid{margin:12px 0}
 [data-workflow]>button:last-child{margin:8px 0 0;display:block}
+@media(min-width:981px){.overview-counts{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .compact td,.compact th{padding:5px 9px}
 .compact td select{padding:3px 6px}
 tr:hover td{background:#f4faf8}

@@ -73,8 +73,8 @@ function draw() {
     const queue = workflowItems(a, data.today), attention = queue.filter(needsAttention);
     let s = `<h1>${pages[page]} ${data.demo ? '· Demo' : ''}</h1>`;
     if (page === 0) {
-        const cards = [['Needs attention', attention.length], ['Tracked', a.length], ['Applied', a.filter(x => x.stage === 'Applied').length], ['Assessments', a.filter(x => tests.includes(x.stage)).length]];
-        s += '<div class="cards">' + cards.map(([k, v]) => `<button data-act="${k === 'Needs attention' ? 'page' : 'filter'}" data-id="${k === 'Needs attention' ? '3' : k}">${k} ↗<strong>${v}</strong></button>`).join('') + '</div>';
+        const cards = [['Needs attention', attention.length], ['Tracked', a.length], ['Applied', a.filter(x => x.stage === 'Applied').length], ['Rejected', a.filter(x => x.stage === 'Rejected').length], ['Assessments', a.filter(x => tests.includes(x.stage)).length]];
+        s += '<div class="cards overview-counts">' + cards.map(([k, v]) => `<button data-act="${k === 'Needs attention' ? 'page' : 'filter'}" data-id="${k === 'Needs attention' ? '3' : k}">${k} ↗<strong>${v}</strong></button>`).join('') + '</div>';
         if (!a.length)
             s += panel('Start your tracker', btn('page', 'Import Excel', '6') + ' ' + btn('add', 'Add a role') + '<p>For fictional data run npm run dev in another terminal.</p>');
         else
