@@ -91,6 +91,14 @@ try {
     html = element('section').innerHTML;
     assert.equal((html.match(/>December Sample /g) || []).length, 61);
     assert.equal((html.match(/>November Sample /g) || []).length, 60);
+    await click('toggleMonth', '2026-12');
+    html = element('section').innerHTML;
+    assert.match(html, /aria-expanded="false">December 2026/);
+    assert.doesNotMatch(html, />December Sample /);
+    assert.match(html, />November Sample /);
+    await click('toggleMonth', '2026-12');
+    assert.equal((element('section').innerHTML.match(/>December Sample /g) || []).length, 61);
+    await click('toggleMonth', '2026-12');
 
     await change('month', '2026-12');
     await change('filter', 'Rejected');
@@ -133,7 +141,40 @@ try {
     assert.match(element('section').innerHTML, /<tbody aria-label="January 2028/);
     assert.match(element('section').innerHTML, /Archived Sample/);
     assert.doesNotMatch(element('section').innerHTML, /December Sample/);
-    console.log('Client month grouping and filter tests passed');
+
+    const assessments = [
+        { company: 'Open Test', role: 'Developer', stage: 'Assessment', review: '2099-12-02',
+            sourceUrl: 'https://mail.google.com/mail/u/0/#inbox/example', postingUrl: 'https://example.com/job',
+            pay: '$30/hr', location: 'New York' },
+        { company: 'Old Test', role: 'Developer', stage: 'Assessment expired' },
+        { company: 'Finished Test', role: 'Developer', stage: 'Assessment done' }
+    ];
+    call('batch', { rows: assessments, apply: call('batch', { rows: assessments }).token });
+    poll();
+    await settle();
+    await click('page', '1');
+    await change('sort', 'company');
+    await click('page', '0');
+    html = element('section').innerHTML;
+    assert.match(html, /Pending assessments<strong>1<\/strong>/);
+    assert.match(html, /Upcoming · 1/);
+    assert.match(html, /Open email ↗/);
+    assert.match(html, /Open job posting ↗/);
+    const recent = html.split('Recent applications</h2>')[1];
+    assert.match(recent, /Next January/);
+    assert.doesNotMatch(recent, /Open Test|Workflow Test|Archived Sample/);
+    await click('filter', 'Assessment');
+    html = element('section').innerHTML;
+    assert.match(html, /Open Test/);
+    assert.match(html, /New York/);
+    assert.match(html, /\$30\/hr/);
+    assert.doesNotMatch(html, /Old Test|Finished Test/);
+    await click('page', '2');
+    await change('filter', 'Rejected');
+    html = element('section').innerHTML;
+    assert.match(html, /class="board"><details open data-stage="Rejected"/);
+    assert.match(html, /data-stage="Saved"/);
+    console.log('Client grouping, filters, dashboard and board tests passed');
 } finally {
     fs.rmSync(home, { recursive: true, force: true });
 }

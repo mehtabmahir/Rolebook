@@ -12,8 +12,18 @@ dialog.oninput = () => {
 dialog.oncancel = e => { if (dirty && !confirm('Discard unsaved changes?'))
     e.preventDefault(); };
 const pages = ['Overview', 'Applications', 'Board', 'Actions', 'Insights', 'Archive', 'Data & backup'];
+const icons = [
+    'M3 10 12 3l9 7v11h-7v-7h-4v7H3Z',
+    'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
+    'M3 4h18v16H3ZM9 4v16M15 4v16',
+    'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
+    'M4 20V10M12 20V4M20 20v-7M2 20h20',
+    'M2 4h20v5H2ZM4 9v11h16V9M9 13h6',
+    'M3 6c0-5 18-5 18 0s-18 5-18 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0'
+];
 let data, page = 1, filter = '', month = '', limit = 60, sort = 'applied', pending, drag;
-const monthLimits = new Map();
+const monthLimits = new Map(), collapsedMonths = new Set();
+const sortLabels = { applied: 'Applied date', updated: 'Last updated', review: 'Review date', company: 'Employer A–Z' };
 const h = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", "&#39;");
 const btn = (a, t, id = '', cl = '') => `<button type="button" class="${cl}" data-act="${a}" data-id="${h(id)}">${h(t)}</button>`;
 const opt = (a, v) => a.map(x => `<option ${x === v ? 'selected' : ''} value="${h(x)}">${h(x || 'All stages')}</option>`).join('');
@@ -39,9 +49,20 @@ function attentionText(x) {
     return count ? `${count} action${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} attention` : queue.length ? 'Upcoming' : '';
 }
 const tests = ['Assessment', 'Assessment done', 'Assessment expired'];
-function select(x) { return `<select aria-label="Stage for ${h(x.company)}" class="s${data.stages.indexOf(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
+function select(x) { return `<select aria-label="Stage for ${h(x.company)} · ${h(x.role)}" data-status="${h(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
 const open = x => btn('open', x.company || x.role, x.id, 'link');
-const link = (x, k) => x[k + 'Url'] ? ` <a href="${h(x[k + 'Url'])}" target="_blank" rel="noopener noreferrer">${h(x[k] || k)}</a>` : h(x[k]);
+const link = (x, k, label = '') => x[k + 'Url'] ? `<a href="${h(x[k + 'Url'])}" title="${h(x[k] || k)}" target="_blank" rel="noopener noreferrer">${h(label || x[k] || k)}</a>` : h(x[k]);
+function links(x, short = false) {
+    const email = /^https:\/\/mail\.google\.com\//i.test(x.sourceUrl);
+    const items = [];
+    if (x.postingUrl || (short && x.posting)) items.push(link(x, 'posting', short ? 'Posting ↗' : 'Open job posting ↗'));
+    if (x.sourceUrl && x.sourceUrl !== x.postingUrl) {
+        const label = email ? (short ? 'Email ↗' : 'Open email ↗') : (short ? 'Source ↗' : 'View source ↗');
+        items.push(link(x, 'source', label));
+    } else if (short && !x.sourceUrl && x.source) items.push(h(x.source));
+    return items.join(short ? '<br>' : ' ');
+}
+const recordCount = n => `${n} record${n === 1 ? '' : 's'}`;
 const appliedMonth = x => x.applied ? x.applied.slice(0, 7) : 'undated';
 const monthOrder = (a, b) => a === b ? 0 : a === 'undated' ? 1 : b === 'undated' ? -1 : b.localeCompare(a);
 const monthLabel = key => key === 'undated' ? 'No application date' : new Date(key + '-01T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -51,7 +72,16 @@ function monthOptions() {
     return `<option value="">All months</option>` + months.sort(monthOrder).map(key => `<option value="${h(key)}" ${key === month ? 'selected' : ''}>${h(monthLabel(key))}</option>`).join('');
 }
 function table(a, grouped = false) {
-    const rows = records => records.map(x => `<tr><td>${open(x)}<small class="warn">${h(x.flag)}</small></td><td>${h(x.role)}<br><small>${h(x.job)}</small></td><td>${select(x)}</td><td>${h(x.applied)}</td><td>${h(x.location)}</td><td>${h(x.pay)}</td><td><small class="warn">${attentionText(x)}</small>${h(x.next)} ${h(x.review)}</td><td>${link(x, 'source')}</td><td>${link(x, 'posting')}</td></tr>`).join('');
+    const headings = ['Application', 'Stage & date applied', 'Location & pay', 'Next action', 'Links'];
+    const rows = records => records.map(x => {
+        const attention = attentionText(x);
+        return `<tr class="record">
+        <td>${open(x)}${x.company ? '<div>' + h(x.role) + '</div>' : ''}<small>${h(x.job)}</small><small class="warn">${h(x.flag)}</small></td>
+        <td>${select(x)}<small>${x.applied ? 'Applied ' + h(x.applied) : ''}</small></td>
+        <td>${h(x.location)}${x.pay ? '<div class="pay">' + h(x.pay) + '</div>' : ''}</td>
+        <td>${x.next || x.review || attention ? `<small class="warn">${attention}</small>${h(x.next)}<small>${h(x.review)}</small>` : ''}</td>
+        <td>${links(x, true)}</td></tr>`;
+    }).join('');
     let body;
     if (grouped) {
         const groups = new Map();
@@ -62,15 +92,20 @@ function table(a, grouped = false) {
         }
         body = [...groups].sort(([a], [b]) => monthOrder(a, b)).map(([key, records]) => {
             const label = monthLabel(key), shown = records.slice(0, monthLimits.get(key) || 60);
-            return `<tbody aria-label="${h(label)}"><tr class="month-heading"><th scope="rowgroup" colspan="9">${h(label)} <small>${records.length} record${records.length === 1 ? '' : 's'}${shown.length < records.length ? ' · Showing ' + shown.length : ''}</small></th></tr>${rows(shown)}${shown.length < records.length ? `<tr><td colspan="9">${btn('moreMonth', 'Show more in ' + label, key)}</td></tr>` : ''}</tbody>`;
+            const expanded = !collapsedMonths.has(key), hasMore = shown.length < records.length;
+            const heading = `<button data-act="toggleMonth" data-id="${h(key)}" aria-expanded="${expanded}">${h(label)} <small>${recordCount(records.length)}${expanded && hasMore ? ' · Showing ' + shown.length : ''}</small></button>`;
+            return `<tbody aria-label="${h(label)}"><tr class="month-heading"><th scope="rowgroup" colspan="${headings.length}">${heading}</th></tr>${expanded ? rows(shown) : ''}${expanded && hasMore ? `<tr><td colspan="${headings.length}">${btn('moreMonth', 'Show more in ' + label, key)}</td></tr>` : ''}</tbody>`;
         }).join('');
     } else body = `<tbody>${rows(a.slice(0, limit))}</tbody>`;
-    return `<div class="scroll"><table><thead><tr>${['Employer', 'Position', 'Stage', 'Applied', 'Location', 'Listed pay', 'Next action', 'Evidence', 'Posting'].map(k => '<th scope="col">' + k + '</th>').join('')}</tr></thead>${body}</table></div>${grouped ? '' : more(a)}`;
+    return `<div class="scroll"><table><thead><tr>${headings.map(k => '<th scope="col">' + k + '</th>').join('')}</tr></thead>${body}</table></div>${grouped ? '' : more(a)}`;
 }
 const more = a => a.length > limit ? btn('more', 'Show more') : '';
 function filtered() {
     const q = $('#search').value.toLowerCase().trim();
-    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!month || appliedMonth(x) === month) && (!q || x.search.includes(q)) && (!filter || ['Review due', 'Needs attention'].includes(filter) && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
+    const rows = data.a.filter(x => Boolean(x.archived) === (page === 5) && (!month || appliedMonth(x) === month) && (!q || x.search.includes(q)) && (!filter || ['Review due', 'Needs attention'].includes(filter) && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match'));
+    if (sort === 'company') return rows.sort((a, b) => a.company.localeCompare(b.company));
+    if (sort === 'review') return rows.sort((a, b) => (a.review || '9999').localeCompare(b.review || '9999'));
+    return rows.sort((a, b) => b[sort].localeCompare(a[sort]));
 }
 function counts(a, k) { const m = new Map(); for (const x of a)
     m.set(x[k] || 'Unknown', (m.get(x[k] || 'Unknown') || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); }
@@ -81,47 +116,85 @@ function actions(items) {
         const x = find(item.recordId);
         const action = item.kind === 'task' ? btn('finish', 'Complete task', x.id + ':' + item.taskIndex) :
             item.kind === 'lead' ? btn('open', 'Review job', x.id) : btn('done', 'Complete reminder', x.id);
-        const links = (x.postingUrl ? link({ ...x, posting: 'Open job posting ↗' }, 'posting') : '') +
-            (x.sourceUrl && x.sourceUrl !== x.postingUrl ? link({ ...x, source: /^https:\/\/mail\.google\.com\//i.test(x.sourceUrl) ? 'Open email ↗' : 'View source ↗' }, 'source') : '');
-        const details = `<div class="workflow-location">Location: ${h(x.location || 'Not recorded')}</div><div class="workflow-pay">Listed pay: ${h(x.pay || 'Not recorded')}</div>`;
-        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">${open(x)} · ${h(x.role)}${details}<strong>${h(item.title)}</strong><br><small>${h(item.status)}${item.date ? ' · ' + h(item.date) : ''} · ${item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder'}</small><div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links}${action}</div></div>`;
+        const kind = item.kind === 'task' ? 'Additional task' : item.kind === 'lead' ? 'Job to review' : 'Application reminder';
+        return `<div class="item" data-workflow="${h(x.id + ':' + item.taskIndex)}">
+            <div class="due"><span data-due="${h(item.status)}">${h(item.status)}${item.date ? ' · ' + h(item.date) : ''}</span> ${kind}</div>
+            <strong>${h(item.title)}</strong>
+            <div>${open(x)}${x.company ? ' · ' + h(x.role) : ''}</div>
+            <div class="metadata">Location: ${h(x.location || 'Not recorded')}<br>Listed pay: ${h(x.pay || 'Not recorded')}</div>
+            <div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links(x)}${action}</div>
+        </div>`;
     }).join('');
 }
 function taskEditor(t = { title: '', date: '', done: false }) {
     return `<div class="row" data-task><input aria-label="Task" required maxlength="300" value="${h(t.title)}"><input aria-label="Due date" type="date" value="${h(t.date)}"><label>Done <input type="checkbox" ${t.done ? 'checked' : ''}></label>${btn('removeTask','Remove')}</div>`;
 }
 function draw() {
-    $('nav').innerHTML = pages.map((p, i) => `<button class="${page === i ? 'selected' : ''}" title="${p}" data-act="page" data-id="${i}"><i>${['⌂', '☷', '▥', '◷', '◫', '▤', '⚙'][i]}</i><span>${p}</span></button>`).join('');
+    $('nav').innerHTML = pages.map((p, i) => `<button title="${p}" aria-label="${p}" ${page === i ? 'aria-current="page"' : ''} data-act="page" data-id="${i}">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[i]}"/></svg>
+        <span>${p}</span></button>`).join('');
     const a = filtered(), stages = [...new Set([...data.stages, ...data.a.map(x => x.stage)])];
-    const queue = workflowItems(a, data.today), attention = queue.filter(needsAttention);
+    const queue = workflowItems(a, data.today), attention = queue.filter(needsAttention), upcoming = queue.filter(item => !needsAttention(item));
     let s = `<h1>${pages[page]} ${data.demo ? '· Demo' : ''}</h1>`;
     if (page === 0) {
-        const cards = [['Needs attention', attention.length], ['Tracked', a.length], ['Applied', a.filter(x => x.stage === 'Applied').length], ['Rejected', a.filter(x => x.stage === 'Rejected').length], ['Assessments', a.filter(x => tests.includes(x.stage)).length]];
-        s += '<div class="cards overview-counts">' + cards.map(([k, v]) => `<button data-act="${k === 'Needs attention' ? 'page' : 'filter'}" data-id="${k === 'Needs attention' ? '3' : k}">${k} ↗<strong>${v}</strong></button>`).join('') + '</div>';
+        const stageCount = stage => a.filter(x => x.stage === stage).length;
+        const cards = [
+            ['Needs attention', attention.length, 'page', '3'],
+            ['Tracked', a.length, 'filter', 'Tracked'],
+            ['Applied', stageCount('Applied'), 'filter', 'Applied'],
+            ['Rejected', stageCount('Rejected'), 'filter', 'Rejected'],
+            ['Pending assessments', stageCount('Assessment'), 'filter', 'Assessment']
+        ];
+        s += '<div class="cards overview-counts">' + cards.map(([label, count, action, id]) => `<button data-act="${action}" data-id="${id}">${label}<strong>${count}</strong></button>`).join('') + '</div>';
         if (!a.length)
             s += panel('Start your tracker', btn('page', 'Import Excel', '6') + ' ' + btn('add', 'Add a role') + '<p>For fictional data run npm run dev in another terminal.</p>');
-        else
-            s += `<div class="grid">${panel('Needs attention · ' + attention.length, (actions(attention.slice(0, 4)) || '<p>You’re all caught up.</p>') + (attention.length > 4 ? `<p>Showing 4 of ${attention.length} actions.</p>` : '') + btn('page', 'View all actions', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
+        else {
+            const dueNow = (actions(attention.slice(0, 4)) || '<p>You’re all caught up.</p>') +
+                (attention.length > 4 ? `<p>Showing 4 of ${attention.length} actions.</p>` : '') + btn('page', 'View all actions', '3', 'link');
+            const next = actions(upcoming.slice(0, 2)) + (upcoming.length > 2 ? btn('page', 'View all actions', '3', 'link') : '');
+            const pipeline = tests.map(k => `<div class="item summary-row">${btn('filter', k, k, 'link')}<strong>${stageCount(k)}</strong></div>`).join('');
+            const changes = [...new Set(data.recent.map(e => e.id))].map(find).filter(Boolean).map(x =>
+                `<div class="item">${open(x)} · ${h(x.stage)}<div class="metadata">${h(x.role)}</div></div>`).join('');
+            const recent = a.filter(x => x.applied).slice(0, 6);
+            s += `<div class="grid overview">
+                ${panel('Needs attention · ' + attention.length, dueNow)}
+                <div>${panel('Upcoming · ' + upcoming.length, next)}${panel('Assessment pipeline', pipeline)}${panel('Recently updated', changes)}</div>
+            </div>${recent.length ? '<h2>Recent applications</h2>' + table(recent) : ''}`;
+        }
     }
     else if ([1, 2, 5].includes(page)) {
-        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Needs attention', ...(filter === 'Review due' ? ['Review due'] : []), 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="month" aria-label="Applied month">${monthOptions()}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
-        s += `<p class="hint">${page === 2 ? 'Filter by the month you applied.' : 'Grouped by the month you applied, newest month first. Sort applies within each month.'} Records without an application date are separate.</p>`;
+        const sorting = Object.entries(sortLabels).map(([key, label]) => `<option value="${key}" ${key === sort ? 'selected' : ''}>${label}</option>`).join('');
+        s += `<div class="row tools">
+            <select id="filter" aria-label="Filter by stage">${opt(['', 'Needs attention', ...(filter === 'Review due' ? ['Review due'] : []), 'Assessments', 'Possible matches', ...stages], filter)}</select>
+            <select id="month" aria-label="Applied month">${monthOptions()}</select>
+            <select id="sort" aria-label="Sort by">${sorting}</select>${btn('clear','Clear', '', 'link')}
+            <span>${recordCount(a.length)}</span>
+        </div><div class="row tools view-actions">
+            ${page === 2 ? '' : btn('density', 'Toggle density')}${btn('remember','Save view')}${btn('export', 'Export view', 'view')}${btn('batch', 'Add batch')}
+            ${page === 2 ? '' : '<span class="hint">Sorted within each month</span>'}
+        </div>`;
         if (data.views.length)
             s += '<div class="row">Saved views ' + data.views.map(({name},i) => btn('recall',name,i) + btn('forget','Remove ' + name,i,'link')).join(' ') + '</div>';
         if (!a.length)
             s += panel('No results', 'Try another filter or add an application.');
         else if (page !== 2)
             s += table(a, true);
-        else
+        else {
+            // Keep all drop targets, but bring matching columns into view first.
+            if (filter || month || $('#search').value.trim()) {
+                const visible = new Set(a.map(x => x.stage));
+                stages.sort((left, right) => Number(visible.has(right)) - Number(visible.has(left)));
+            }
             s += '<div class="board">' + stages.map(k => {
                 const group = a.filter(x => x.stage === k);
                 return `<details open data-stage="${h(k)}"><summary>${h(k)} · ${group.length}</summary>${group.slice(0, limit).map(x => `<article draggable="true" data-card="${x.id}">${open(x)}<p>${h(x.role)}</p>${select(x)}</article>`).join('')}${more(group)}</details>`;
             }).join('') + '</div>';
+        }
     }
     else if (page === 3)
         s += `<p>Needs attention includes job reviews, reminders and unfinished tasks due now or missing a date. Upcoming work is listed separately. Saved and Verify jobs stay queued until you schedule a review, change their stage or archive them.</p>` +
             panel('Needs attention · ' + attention.length, actions(attention.slice(0, limit)) + more(attention)) +
-            panel('Upcoming · ' + (queue.length - attention.length), actions(queue.filter(item => !needsAttention(item)).slice(0, limit)) + more(queue.filter(item => !needsAttention(item))));
+            panel('Upcoming · ' + upcoming.length, actions(upcoming.slice(0, limit)) + more(upcoming));
     else if (page === 4)
         s += `<div class="cards">${[7,30,90].map(days => {
             const start = new Date(data.today + 'T12:00:00');
@@ -151,7 +224,21 @@ async function refresh(force = true) {
         x.flag = x.tokens.slice(1).some(t => counts.get(t) > 1) ? 'Possible match' : counts.get(x.tokens[0]) > 1 ? 'Repeat employer' : '';
     draw();
 }
-function go(n, f = '') { page = n; filter = f; month = ''; limit = 60; monthLimits.clear(); $('#search').value = ''; draw(); }
+function resetGroups() {
+    limit = 60;
+    monthLimits.clear();
+    collapsedMonths.clear();
+}
+function go(n, f = '') {
+    page = n;
+    filter = f;
+    month = '';
+    sort = 'applied';
+    resetGroups();
+    $('#search').value = '';
+    draw();
+    globalThis.scrollTo?.(0, 0);
+}
 const find = id => data.a.find(x => x.id === id);
 async function save(x) {
     const scroll = $('.scroll') || $('.board');
@@ -243,16 +330,19 @@ async function act(a, id) {
             sort = saved.sort;
             filter = saved.filter;
             month = saved.month || '';
-            limit = 60;
-            monthLimits.clear();
+            resetGroups();
             $('#search').value = saved.q;
             return draw();
         }
+        case 'toggleMonth':
         case 'moreMonth': {
             const scroll = $('.scroll'), position = [scroll?.scrollLeft || 0, scroll?.scrollTop || 0];
-            monthLimits.set(id, (monthLimits.get(id) || 60) + 60);
+            if (a === 'moreMonth') monthLimits.set(id, (monthLimits.get(id) || 60) + 60);
+            else if (collapsedMonths.has(id)) collapsedMonths.delete(id);
+            else collapsedMonths.add(id);
             draw();
             $('.scroll')?.scrollTo(...position);
+            if (a === 'toggleMonth') $(`[data-act=toggleMonth][data-id="${id}"]`)?.focus?.({ preventScroll: true });
             return;
         }
         case 'more':
@@ -334,7 +424,7 @@ document.onclick = e => { const b = (e.target instanceof Element ? e.target : nu
     act(b.dataset.act, b.dataset.id).catch(error);
 } };
 $('#collapse').onclick = () => document.body.classList.toggle('small');
-$('#search').oninput = () => { if (![1,2,5].includes(page)) page = 1; limit = 60; monthLimits.clear(); draw(); };
+$('#search').oninput = () => { if (![1,2,5].includes(page)) page = 1; resetGroups(); draw(); };
 document.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !dialog.open) {
     e.preventDefault();
     $('#search').focus();
@@ -360,14 +450,12 @@ document.onchange = async ({ target: t }) => {
         }
         else if (t.id === 'filter') {
             filter = t.value;
-            limit = 60;
-            monthLimits.clear();
+            resetGroups();
             draw();
         }
         else if (t.id === 'month') {
             month = t.value;
-            limit = 60;
-            monthLimits.clear();
+            resetGroups();
             draw();
         }
         else if (t.id === 'sort') {
