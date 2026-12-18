@@ -4,30 +4,42 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'role-client-'));
 const nodes = new Map();
 const element = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { value: '', showModal() { this.open = true; } });
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', showModal() { this.open = true; }, scrollTo() {} });
     return nodes.get(selector);
 };
 globalThis.document = { querySelector: element };
 globalThis.HTMLInputElement = class {};
 globalThis.HTMLSelectElement = class {};
+globalThis.Element = class { closest() { return this; } };
+globalThis.HTMLElement = class extends Element {};
 globalThis.FileReader = class {
     readAsDataURL(file) {
         this.result = 'data:application/octet-stream;base64,' + file;
         this.onload();
     }
 };
-globalThis.fetch = async (url, options) => {
-    assert.equal(url, '/api');
-    const { cmd, p } = JSON.parse(options.body);
+const call = (cmd, p) => {
     const result = spawnSync(process.execPath, ['app.js', cmd, '--init'], {
         input: JSON.stringify(p), env: { ...process.env, ROLEBOOK_HOME: home }, encoding: 'utf8'
     });
     assert.equal(result.status, 0, result.stderr);
-    return { ok: true, json: async () => JSON.parse(result.stdout) };
+    return JSON.parse(result.stdout);
+};
+globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api');
+    const { cmd, p } = JSON.parse(options.body);
+    return { ok: true, json: async () => call(cmd, p) };
+};
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const change = (id, value) => document.onchange({ target: Object.assign(new HTMLSelectElement(), { id, value, dataset: {} }) });
+const click = async (act, id = '') => {
+    document.onclick({ target: Object.assign(new HTMLElement(), { dataset: { act, id } }), preventDefault() {} });
+    await settle();
 };
 try {
     const interval = globalThis.setInterval;
@@ -58,6 +70,70 @@ try {
     await new Promise(resolve=>setImmediate(resolve));
     assert.match(element('section').innerHTML,/Workflow Test/);
     assert.match(element('section').innerHTML,/2 actions need attention/);
+
+    const rows = [
+        ...['12', '11'].flatMap(m => Array.from({ length: 61 }, (_, i) => ({ company: `${m === '12' ? 'December' : 'November'} Sample ${i}`, role: 'Tester', stage: i === 60 ? 'Rejected' : 'Applied', applied: `2026-${m}-15` }))),
+        { company: 'Prior December', role: 'Tester', stage: 'Applied', applied: '2025-12-01' },
+        { company: 'Next January', role: 'Tester', stage: 'Applied', applied: '2027-01-01' },
+        { company: 'Archived Sample', role: 'Tester', stage: 'Applied', applied: '2028-01-01', archived: 'yes' }
+    ];
+    call('batch', { rows, apply: call('batch', { rows }).token });
+    poll();
+    await settle();
+    let html = element('section').innerHTML;
+    const groups = [...html.matchAll(/<tbody aria-label="([^"]+)">/g)].map(m => m[1]);
+    assert.deepEqual(groups, ['January 2027', 'December 2026', 'November 2026', 'December 2025', 'No application date']);
+    assert.doesNotMatch(html, /Archived Sample/);
+    assert.equal((html.match(/>December Sample /g) || []).length, 60);
+    assert.equal((html.match(/>November Sample /g) || []).length, 60);
+    assert.match(html, /61 records · Showing 60/);
+    await click('moreMonth', '2026-12');
+    html = element('section').innerHTML;
+    assert.equal((html.match(/>December Sample /g) || []).length, 61);
+    assert.equal((html.match(/>November Sample /g) || []).length, 60);
+
+    await change('month', '2026-12');
+    await change('filter', 'Rejected');
+    html = element('section').innerHTML;
+    assert.match(html, /December Sample 60/);
+    assert.match(html, /1 record<\/small>/);
+    assert.doesNotMatch(html, /<tbody aria-label="November/);
+    element('#search').value = 'November';
+    element('#search').oninput();
+    assert.match(element('section').innerHTML, /No results/);
+    await click('clear');
+    assert.equal(element('#search').value, '');
+    assert.match(element('section').innerHTML, /<tbody aria-label="November 2026/);
+    await change('month', 'undated');
+    html = element('section').innerHTML;
+    assert.match(html, /Workflow Test/);
+    assert.doesNotMatch(html, /December Sample/);
+
+    await change('month', '2026-12');
+    await change('filter', 'Rejected');
+    globalThis.prompt = () => 'December rejections';
+    await click('remember');
+    assert.equal(JSON.parse(call('list', {}).views[0].settings).month, '2026-12');
+    await click('clear');
+    await click('recall', '0');
+    assert.match(element('section').innerHTML, /value="2026-12" selected/);
+    assert.match(element('section').innerHTML, /December Sample 60/);
+    assert.doesNotMatch(element('section').innerHTML, /November Sample/);
+
+    // Older saved views have no month selection.
+    call('view', { name: 'Legacy view', page: 1, filter: '', sort: 'applied', q: '' });
+    const db = new DatabaseSync(path.join(home, 'records.sqlite'));
+    db.prepare("update views set settings=json_remove(settings,'$.month') where name=?").run('Legacy view');
+    db.close();
+    poll();
+    await settle();
+    await click('recall', '1');
+    assert.match(element('section').innerHTML, /<tbody aria-label="November 2026/);
+    await click('page', '5');
+    assert.match(element('section').innerHTML, /<tbody aria-label="January 2028/);
+    assert.match(element('section').innerHTML, /Archived Sample/);
+    assert.doesNotMatch(element('section').innerHTML, /December Sample/);
+    console.log('Client month grouping and filter tests passed');
 } finally {
     fs.rmSync(home, { recursive: true, force: true });
 }

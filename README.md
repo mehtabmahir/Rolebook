@@ -39,7 +39,9 @@ Use Cmd-K for global search. Archive has a separate listing. Check before applyi
 
 Overview and Actions share one workflow queue: Saved and Verify leads, primary reminders, and unfinished additional tasks. Undated work needs attention; future-dated work appears under Upcoming. Archived records are excluded. Closed applications stop primary reminders, but independent unfinished tasks remain visible. The overview shows the first four actions and their full count; View all actions opens the same ordered list. The Needs attention table filter selects applications with at least one such action. The counter counts actions, so one application can contribute more than one. Review job opens a saved lead without implying submission; change its stage, schedule a review or archive it when appropriate. Completing an assessment clears its primary reminder and preserves independent tasks.
 
-Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Save view stores search, stage, sort and page in SQLite. The visible tracker checks for CLI updates every 15 seconds while no dialog or stage selector is active; it redraws only when the data changes. An open editor is preserved until you save or close it.
+Applications and Archive group records by the recorded application month and year, newest month first, with counts for each group. Records without a date appear separately. The Applied month selector also works on Board and combines with search and stage filters. Sort applies within each month in the grouped lists. Each month initially shows up to 60 records; its Show more button loads another 60. Clear removes all filters. Exports of a view include every matching record, including those not yet shown.
+
+Board supports drag or the stage selector. Save detail edits explicitly. Undo toggles the last edit. Save view stores search, stage, application month, sort and page in SQLite. The visible tracker checks for CLI updates every 15 seconds while no dialog or stage selector is active; it redraws only when the data changes. An open editor is preserved until you save or close it.
 
 ## Local assistant
 

@@ -35,6 +35,11 @@ try {
     const view = {name:'Priority',page:1,q:'Testing',sort:'company',filter:'Applied'};
     call('view', view);
     assert.equal(call('list').views[0].name, view.name);
+    assert.equal(JSON.parse(call('list').views[0].settings).month, '');
+    call('view', { ...view, month: '2026-12' });
+    assert.equal(JSON.parse(call('list').views[0].settings).month, '2026-12');
+    call('view', { ...view, month: '2026-13' }, [], true);
+    call('view', { ...view, month: {} }, [], true);
     const snap = call('backup');
     call('save', { id: row.id, rev: 1, notes: 'Changed', archived: 'yes' });
     call('save', { id: row.id, rev: 1, notes: 'Conflict' }, [], true);

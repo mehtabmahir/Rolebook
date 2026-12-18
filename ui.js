@@ -12,7 +12,8 @@ dialog.oninput = () => {
 dialog.oncancel = e => { if (dirty && !confirm('Discard unsaved changes?'))
     e.preventDefault(); };
 const pages = ['Overview', 'Applications', 'Board', 'Actions', 'Insights', 'Archive', 'Data & backup'];
-let data, page = 1, filter = '', limit = 60, sort = 'applied', pending, drag;
+let data, page = 1, filter = '', month = '', limit = 60, sort = 'applied', pending, drag;
+const monthLimits = new Map();
 const h = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", "&#39;");
 const btn = (a, t, id = '', cl = '') => `<button type="button" class="${cl}" data-act="${a}" data-id="${h(id)}">${h(t)}</button>`;
 const opt = (a, v) => a.map(x => `<option ${x === v ? 'selected' : ''} value="${h(x)}">${h(x || 'All stages')}</option>`).join('');
@@ -41,13 +42,35 @@ const tests = ['Assessment', 'Assessment done', 'Assessment expired'];
 function select(x) { return `<select aria-label="Stage for ${h(x.company)}" class="s${data.stages.indexOf(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
 const open = x => btn('open', x.company || x.role, x.id, 'link');
 const link = (x, k) => x[k + 'Url'] ? ` <a href="${h(x[k + 'Url'])}" target="_blank" rel="noopener noreferrer">${h(x[k] || k)}</a>` : h(x[k]);
-function table(a) {
-    return `<div class="scroll"><table><thead><tr>${['Employer', 'Position', 'Stage', 'Applied', 'Location', 'Listed pay', 'Next action', 'Evidence', 'Posting'].map(k => '<th>' + k + '</th>').join('')}</tr></thead><tbody>${a.slice(0, limit).map(x => `<tr><td>${open(x)}<small class="warn">${h(x.flag)}</small></td><td>${h(x.role)}<br><small>${h(x.job)}</small></td><td>${select(x)}</td><td>${h(x.applied)}</td><td>${h(x.location)}</td><td>${h(x.pay)}</td><td><small class="warn">${attentionText(x)}</small>${h(x.next)} ${h(x.review)}</td><td>${link(x, 'source')}</td><td>${link(x, 'posting')}</td></tr>`).join('')}</tbody></table></div>${more(a)}`;
+const appliedMonth = x => x.applied ? x.applied.slice(0, 7) : 'undated';
+const monthOrder = (a, b) => a === b ? 0 : a === 'undated' ? 1 : b === 'undated' ? -1 : b.localeCompare(a);
+const monthLabel = key => key === 'undated' ? 'No application date' : new Date(key + '-01T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+function monthOptions() {
+    const months = [...new Set(data.a.filter(x => Boolean(x.archived) === (page === 5)).map(appliedMonth))];
+    if (month && !months.includes(month)) months.push(month);
+    return `<option value="">All months</option>` + months.sort(monthOrder).map(key => `<option value="${h(key)}" ${key === month ? 'selected' : ''}>${h(monthLabel(key))}</option>`).join('');
+}
+function table(a, grouped = false) {
+    const rows = records => records.map(x => `<tr><td>${open(x)}<small class="warn">${h(x.flag)}</small></td><td>${h(x.role)}<br><small>${h(x.job)}</small></td><td>${select(x)}</td><td>${h(x.applied)}</td><td>${h(x.location)}</td><td>${h(x.pay)}</td><td><small class="warn">${attentionText(x)}</small>${h(x.next)} ${h(x.review)}</td><td>${link(x, 'source')}</td><td>${link(x, 'posting')}</td></tr>`).join('');
+    let body;
+    if (grouped) {
+        const groups = new Map();
+        for (const x of a) {
+            const key = appliedMonth(x);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(x);
+        }
+        body = [...groups].sort(([a], [b]) => monthOrder(a, b)).map(([key, records]) => {
+            const label = monthLabel(key), shown = records.slice(0, monthLimits.get(key) || 60);
+            return `<tbody aria-label="${h(label)}"><tr class="month-heading"><th scope="rowgroup" colspan="9">${h(label)} <small>${records.length} record${records.length === 1 ? '' : 's'}${shown.length < records.length ? ' · Showing ' + shown.length : ''}</small></th></tr>${rows(shown)}${shown.length < records.length ? `<tr><td colspan="9">${btn('moreMonth', 'Show more in ' + label, key)}</td></tr>` : ''}</tbody>`;
+        }).join('');
+    } else body = `<tbody>${rows(a.slice(0, limit))}</tbody>`;
+    return `<div class="scroll"><table><thead><tr>${['Employer', 'Position', 'Stage', 'Applied', 'Location', 'Listed pay', 'Next action', 'Evidence', 'Posting'].map(k => '<th scope="col">' + k + '</th>').join('')}</tr></thead>${body}</table></div>${grouped ? '' : more(a)}`;
 }
 const more = a => a.length > limit ? btn('more', 'Show more') : '';
 function filtered() {
     const q = $('#search').value.toLowerCase().trim();
-    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!q || x.search.includes(q)) && (!filter || ['Review due', 'Needs attention'].includes(filter) && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
+    return data.a.filter(x => Boolean(x.archived) === (page === 5) && (!month || appliedMonth(x) === month) && (!q || x.search.includes(q)) && (!filter || ['Review due', 'Needs attention'].includes(filter) && due(x) || filter === 'Assessments' && tests.includes(x.stage) || filter === x.stage || filter === 'Possible matches' && x.flag === 'Possible match')).sort((a, b) => sort === 'company' ? a.company.localeCompare(b.company) : b[sort].localeCompare(a[sort]));
 }
 function counts(a, k) { const m = new Map(); for (const x of a)
     m.set(x[k] || 'Unknown', (m.get(x[k] || 'Unknown') || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); }
@@ -81,13 +104,14 @@ function draw() {
             s += `<div class="grid">${panel('Needs attention · ' + attention.length, (actions(attention.slice(0, 4)) || '<p>You’re all caught up.</p>') + (attention.length > 4 ? `<p>Showing 4 of ${attention.length} actions.</p>` : '') + btn('page', 'View all actions', '3', 'link'))}${panel('Assessment pipeline', tests.map(k => `<div class="item">${btn('filter', k, k, 'link')} · ${a.filter(x => x.stage === k).length}</div>`).join(''))}</div><h2>Recent applications</h2>${table(a.slice(0, 6))}<h2>Recent changes</h2>${data.recent.map(e => open(data.a.find(x => x.id === e.id))).join(' · ')}`;
     }
     else if ([1, 2, 5].includes(page)) {
-        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Needs attention', ...(filter === 'Review due' ? ['Review due'] : []), 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        s += `<div class="row"><select id="filter" aria-label="Filter">${opt(['', 'Needs attention', ...(filter === 'Review due' ? ['Review due'] : []), 'Assessments', 'Possible matches', ...stages], filter)}</select><select id="month" aria-label="Applied month">${monthOptions()}</select><select id="sort" aria-label="Most recent by">${opt(['applied', 'updated', 'review', 'company'], sort)}</select>${a.length} records ${btn('clear','Clear')} ${btn('density','Toggle density')} ${btn('remember','Save view')} ${btn('export', 'Export view', 'view')} ${btn('batch', 'Add batch')}</div>`;
+        s += `<p class="hint">${page === 2 ? 'Filter by the month you applied.' : 'Grouped by the month you applied, newest month first. Sort applies within each month.'} Records without an application date are separate.</p>`;
         if (data.views.length)
             s += '<div class="row">Saved views ' + data.views.map(({name},i) => btn('recall',name,i) + btn('forget','Remove ' + name,i,'link')).join(' ') + '</div>';
         if (!a.length)
             s += panel('No results', 'Try another filter or add an application.');
         else if (page !== 2)
-            s += table(a);
+            s += table(a, true);
         else
             s += '<div class="board">' + stages.map(k => {
                 const group = a.filter(x => x.stage === k);
@@ -127,7 +151,7 @@ async function refresh(force = true) {
         x.flag = x.tokens.slice(1).some(t => counts.get(t) > 1) ? 'Possible match' : counts.get(x.tokens[0]) > 1 ? 'Repeat employer' : '';
     draw();
 }
-function go(n, f = '') { page = n; filter = f; limit = 60; $('#search').value = ''; draw(); }
+function go(n, f = '') { page = n; filter = f; month = ''; limit = 60; monthLimits.clear(); $('#search').value = ''; draw(); }
 const find = id => data.a.find(x => x.id === id);
 async function save(x) {
     const scroll = $('.scroll') || $('.board');
@@ -206,7 +230,7 @@ async function act(a, id) {
         case 'remember': {
             const name = prompt('Name this view')?.trim();
             if (!name || (data.views.some(v => v.name === name) && !confirm('Replace saved view?'))) return;
-            await api('view', { name, page, filter, sort, q: $('#search').value });
+            await api('view', { name, page, filter, month, sort, q: $('#search').value });
             return refresh();
         }
         case 'forget':
@@ -218,9 +242,18 @@ async function act(a, id) {
             page = saved.page;
             sort = saved.sort;
             filter = saved.filter;
+            month = saved.month || '';
             limit = 60;
+            monthLimits.clear();
             $('#search').value = saved.q;
             return draw();
+        }
+        case 'moreMonth': {
+            const scroll = $('.scroll'), position = [scroll?.scrollLeft || 0, scroll?.scrollTop || 0];
+            monthLimits.set(id, (monthLimits.get(id) || 60) + 60);
+            draw();
+            $('.scroll')?.scrollTo(...position);
+            return;
         }
         case 'more':
             limit += 60;
@@ -301,7 +334,7 @@ document.onclick = e => { const b = (e.target instanceof Element ? e.target : nu
     act(b.dataset.act, b.dataset.id).catch(error);
 } };
 $('#collapse').onclick = () => document.body.classList.toggle('small');
-$('#search').oninput = () => { if (![1,2,5].includes(page)) page = 1; limit = 60; draw(); };
+$('#search').oninput = () => { if (![1,2,5].includes(page)) page = 1; limit = 60; monthLimits.clear(); draw(); };
 document.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !dialog.open) {
     e.preventDefault();
     $('#search').focus();
@@ -328,6 +361,13 @@ document.onchange = async ({ target: t }) => {
         else if (t.id === 'filter') {
             filter = t.value;
             limit = 60;
+            monthLimits.clear();
+            draw();
+        }
+        else if (t.id === 'month') {
+            month = t.value;
+            limit = 60;
+            monthLimits.clear();
             draw();
         }
         else if (t.id === 'sort') {

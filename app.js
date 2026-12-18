@@ -194,10 +194,11 @@ function api(cmd, p = {}) {
         const name = p.name?.trim();
         requireOK(typeof name === 'string' && name.length && name.length <= 60);
         if (p.remove === true) return run('delete from views where name=?', name).changes;
-        const { q, filter, sort, page } = p;
+        const { q, filter, sort, page, month = '' } = p;
         requireOK([q, filter].every(v => typeof v === 'string' && v.length <= 1000));
+        requireOK(typeof month === 'string' && (month === '' || month === 'undated' || /^\d{4}-(0[1-9]|1[0-2])$/.test(month)));
         requireOK(['applied','updated','review','company'].includes(sort) && [1,2,5].includes(page));
-        return run('insert into views values(?,?) on conflict(name) do update set settings=excluded.settings', name, JSON.stringify({ q, filter, sort, page })).changes;
+        return run('insert into views values(?,?) on conflict(name) do update set settings=excluded.settings', name, JSON.stringify({ q, filter, sort, page, month })).changes;
     }
     if (cmd === 'backup')
         return backup();
