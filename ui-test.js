@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'role-client-'));
 const nodes = new Map();
 const element = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { value: '', showModal() { this.open = true; }, scrollTo() {} });
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', showModal() { this.open = true; }, close() { this.open = false; }, scrollTo() {} });
     return nodes.get(selector);
 };
 globalThis.document = { querySelector: element };
@@ -174,6 +174,21 @@ try {
     html = element('section').innerHTML;
     assert.match(html, /class="board"><details open data-stage="Rejected"/);
     assert.match(html, /data-stage="Saved"/);
+    const leadId = call('save', { company: 'Quick Apply', role: 'Tester', stage: 'Saved',
+        next: 'Review posting', review: '2025-12-01', notes: 'Keep this', postingUrl: 'https://example.com/test' });
+    poll();
+    await settle();
+    await click('page', '3');
+    assert.ok(element('section').innerHTML.includes(`data-act="markApplied" data-id="${leadId}"`));
+    await click('markApplied', leadId);
+    const [updated] = call('search', { q: 'Quick Apply' });
+    assert.equal(updated.stage, 'Applied');
+    assert.equal(updated.applied, call('list', {}).today);
+    assert.equal(updated.next, '');
+    assert.equal(updated.review, '');
+    assert.equal(updated.notes, 'Keep this');
+    assert.equal(updated.postingUrl, 'https://example.com/test');
+    assert.doesNotMatch(element('section').innerHTML, /Quick Apply/);
     console.log('Client grouping, filters, dashboard and board tests passed');
 } finally {
     fs.rmSync(home, { recursive: true, force: true });

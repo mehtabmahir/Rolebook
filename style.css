@@ -203,3 +203,5 @@ thead th{z-index:1}
  aside{background:#112328}
  dialog::backdrop{background:#030609a6}
 }
+[data-act="markApplied"]{padding:6px 10px;font-size:13px}
+.record [data-act="markApplied"],article [data-act="markApplied"]{margin-top:6px}

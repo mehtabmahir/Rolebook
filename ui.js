@@ -49,6 +49,8 @@ function attentionText(x) {
     return count ? `${count} action${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} attention` : queue.length ? 'Upcoming' : '';
 }
 const tests = ['Assessment', 'Assessment done', 'Assessment expired'];
+const canApply = x => !x.archived && !x.applied && ['Saved', 'Verify', 'Draft'].includes(x.stage);
+const appliedButton = x => canApply(x) ? btn('markApplied', 'Applied today', x.id, 'primary') : '';
 function select(x) { return `<select aria-label="Stage for ${h(x.company)} · ${h(x.role)}" data-status="${h(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
 const open = x => btn('open', x.company || x.role, x.id, 'link');
 const link = (x, k, label = '') => x[k + 'Url'] ? `<a href="${h(x[k + 'Url'])}" title="${h(x[k] || k)}" target="_blank" rel="noopener noreferrer">${h(label || x[k] || k)}</a>` : h(x[k]);
@@ -77,7 +79,7 @@ function table(a, grouped = false) {
         const attention = attentionText(x);
         return `<tr class="record">
         <td>${open(x)}${x.company ? '<div>' + h(x.role) + '</div>' : ''}<small>${h(x.job)}</small><small class="warn">${h(x.flag)}</small></td>
-        <td>${select(x)}<small>${x.applied ? 'Applied ' + h(x.applied) : ''}</small></td>
+        <td>${select(x)}${appliedButton(x)}<small>${x.applied ? 'Applied ' + h(x.applied) : ''}</small></td>
         <td>${h(x.location)}${x.pay ? '<div class="pay">' + h(x.pay) + '</div>' : ''}</td>
         <td>${x.next || x.review || attention ? `<small class="warn">${attention}</small>${h(x.next)}<small>${h(x.review)}</small>` : ''}</td>
         <td>${links(x, true)}</td></tr>`;
@@ -122,7 +124,7 @@ function actions(items) {
             <strong>${h(item.title)}</strong>
             <div>${open(x)}${x.company ? ' · ' + h(x.role) : ''}</div>
             <div class="metadata">Location: ${h(x.location || 'Not recorded')}<br>Listed pay: ${h(x.pay || 'Not recorded')}</div>
-            <div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links(x)}${action}</div>
+            <div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links(x)}${action}${item.kind === 'task' ? '' : appliedButton(x)}</div>
         </div>`;
     }).join('');
 }
@@ -187,7 +189,7 @@ function draw() {
             }
             s += '<div class="board">' + stages.map(k => {
                 const group = a.filter(x => x.stage === k);
-                return `<details open data-stage="${h(k)}"><summary>${h(k)} · ${group.length}</summary>${group.slice(0, limit).map(x => `<article draggable="true" data-card="${x.id}">${open(x)}<p>${h(x.role)}</p>${select(x)}</article>`).join('')}${more(group)}</details>`;
+                return `<details open data-stage="${h(k)}"><summary>${h(k)} · ${group.length}</summary>${group.slice(0, limit).map(x => `<article draggable="true" data-card="${x.id}">${open(x)}<p>${h(x.role)}</p>${select(x)}${appliedButton(x)}</article>`).join('')}${more(group)}</details>`;
             }).join('') + '</div>';
         }
     }
@@ -240,14 +242,14 @@ function go(n, f = '') {
     globalThis.scrollTo?.(0, 0);
 }
 const find = id => data.a.find(x => x.id === id);
-async function save(x) {
+async function save(x, message = 'Saved') {
     const scroll = $('.scroll') || $('.board');
     const position = [scroll?.scrollLeft || 0, scroll?.scrollTop || 0];
     await api('save', x);
     dialog.close();
     await refresh();
     ($('.scroll') || $('.board'))?.scrollTo(...position);
-    toast('Saved');
+    toast(message);
 }
 async function edit(x = {}) {
     const events = x.id ? await api('history', { id: x.id }) : [];
@@ -297,6 +299,10 @@ async function act(a, id) {
         case 'density': return document.body.classList.toggle('compact');
         case 'page': return go(+id);
         case 'filter': return go(1, id === 'Tracked' ? '' : id);
+        case 'markApplied':
+            if (!canApply(x)) return;
+            return save({ id, rev: x.rev, stage: 'Applied', applied: new Date().toLocaleDateString('sv-SE'), next: '', review: '' },
+                `${x.company} marked as applied today`);
         case 'today':
             dirty = true;
             $('[name=stage]').value = 'Applied';
