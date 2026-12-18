@@ -35,7 +35,14 @@ async function api(cmd, p = {}) {
     return x;
 }
 let timer;
-function toast(msg) { const o = $('output'); o.textContent = msg; o.hidden = false; clearTimeout(timer); timer = setTimeout(() => o.hidden = true, 4000); }
+function toast(msg, undoKey = '') {
+    const o = $('output');
+    o.textContent = msg;
+    if (undoKey) o.insertAdjacentHTML('beforeend', btn('undoDismiss', 'Undo', undoKey));
+    o.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => o.hidden = true, undoKey ? 8000 : 4000);
+}
 function error(e) { if (dialog.open)
     $('#notice').textContent = e.message;
 else
@@ -49,9 +56,12 @@ function attentionText(x) {
     return count ? `${count} action${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} attention` : queue.length ? 'Upcoming' : '';
 }
 const tests = ['Assessment', 'Assessment done', 'Assessment expired'];
-const canApply = x => !x.archived && !x.applied && ['Saved', 'Verify', 'Draft'].includes(x.stage);
-const appliedButton = x => canApply(x) ? btn('markApplied', 'Applied today', x.id, 'primary') : '';
-function select(x) { return `<select aria-label="Stage for ${h(x.company)} · ${h(x.role)}" data-status="${h(x.stage)}" data-record="${x.id}">${opt([...new Set([...data.stages, x.stage])], x.stage)}</select>`; }
+const canApply = x => x && !x.archived && !x.applied && ['Saved', 'Verify', 'Draft'].includes(x.stage);
+const dismissButton = x => canApply(x) ? btn('dismiss', 'Not interested', x.id) : '';
+const leadButtons = x => canApply(x) ? btn('markApplied', 'Applied today', x.id, 'primary') + dismissButton(x) : '';
+// Dismissal is an archive action, not a drop target for submitted applications.
+const selectableStages = () => data.stages.filter(stage => stage !== 'Not interested');
+function select(x) { return `<select aria-label="Stage for ${h(x.company)} · ${h(x.role)}" data-status="${h(x.stage)}" data-record="${x.id}">${opt([...new Set([...selectableStages(), x.stage])], x.stage)}</select>`; }
 const open = x => btn('open', x.company || x.role, x.id, 'link');
 const link = (x, k, label = '') => x[k + 'Url'] ? `<a href="${h(x[k + 'Url'])}" title="${h(x[k] || k)}" target="_blank" rel="noopener noreferrer">${h(label || x[k] || k)}</a>` : h(x[k]);
 function links(x, short = false) {
@@ -79,7 +89,7 @@ function table(a, grouped = false) {
         const attention = attentionText(x);
         return `<tr class="record">
         <td>${open(x)}${x.company ? '<div>' + h(x.role) + '</div>' : ''}<small>${h(x.job)}</small><small class="warn">${h(x.flag)}</small></td>
-        <td>${select(x)}${appliedButton(x)}<small>${x.applied ? 'Applied ' + h(x.applied) : ''}</small></td>
+        <td>${select(x)}${leadButtons(x)}<small>${x.applied ? 'Applied ' + h(x.applied) : ''}</small></td>
         <td>${h(x.location)}${x.pay ? '<div class="pay">' + h(x.pay) + '</div>' : ''}</td>
         <td>${x.next || x.review || attention ? `<small class="warn">${attention}</small>${h(x.next)}<small>${h(x.review)}</small>` : ''}</td>
         <td>${links(x, true)}</td></tr>`;
@@ -124,7 +134,7 @@ function actions(items) {
             <strong>${h(item.title)}</strong>
             <div>${open(x)}${x.company ? ' · ' + h(x.role) : ''}</div>
             <div class="metadata">Location: ${h(x.location || 'Not recorded')}<br>Listed pay: ${h(x.pay || 'Not recorded')}</div>
-            <div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links(x)}${action}${item.kind === 'task' ? '' : appliedButton(x)}</div>
+            <div class="row">${item.kind === 'lead' ? '' : btn('open', 'View application', x.id)}${links(x)}${action}${item.kind === 'task' ? '' : leadButtons(x)}</div>
         </div>`;
     }).join('');
 }
@@ -135,7 +145,8 @@ function draw() {
     $('nav').innerHTML = pages.map((p, i) => `<button title="${p}" aria-label="${p}" ${page === i ? 'aria-current="page"' : ''} data-act="page" data-id="${i}">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[i]}"/></svg>
         <span>${p}</span></button>`).join('');
-    const a = filtered(), stages = [...new Set([...data.stages, ...data.a.map(x => x.stage)])];
+    const a = filtered(), stages = [...new Set([...data.stages, ...data.a.map(x => x.stage)])]
+        .filter(stage => page === 5 || stage !== 'Not interested');
     const queue = workflowItems(a, data.today), attention = queue.filter(needsAttention), upcoming = queue.filter(item => !needsAttention(item));
     let s = `<h1>${pages[page]} ${data.demo ? '· Demo' : ''}</h1>`;
     if (page === 0) {
@@ -189,12 +200,12 @@ function draw() {
             }
             s += '<div class="board">' + stages.map(k => {
                 const group = a.filter(x => x.stage === k);
-                return `<details open data-stage="${h(k)}"><summary>${h(k)} · ${group.length}</summary>${group.slice(0, limit).map(x => `<article draggable="true" data-card="${x.id}">${open(x)}<p>${h(x.role)}</p>${select(x)}${appliedButton(x)}</article>`).join('')}${more(group)}</details>`;
+                return `<details open data-stage="${h(k)}"><summary>${h(k)} · ${group.length}</summary>${group.slice(0, limit).map(x => `<article draggable="true" data-card="${x.id}">${open(x)}<p>${h(x.role)}</p>${select(x)}${leadButtons(x)}</article>`).join('')}${more(group)}</details>`;
             }).join('') + '</div>';
         }
     }
     else if (page === 3)
-        s += `<p>Needs attention includes job reviews, reminders and unfinished tasks due now or missing a date. Upcoming work is listed separately. Saved and Verify jobs stay queued until you schedule a review, change their stage or archive them.</p>` +
+        s += `<p>Needs attention includes job reviews, reminders and unfinished tasks due now or missing a date. Upcoming work is listed separately. Saved and Verify jobs stay queued until you schedule a review, change their stage or archive them. Not interested moves a job to Archive without counting it as an application.</p>` +
             panel('Needs attention · ' + attention.length, actions(attention.slice(0, limit)) + more(attention)) +
             panel('Upcoming · ' + upcoming.length, actions(upcoming.slice(0, limit)) + more(upcoming));
     else if (page === 4)
@@ -242,21 +253,21 @@ function go(n, f = '') {
     globalThis.scrollTo?.(0, 0);
 }
 const find = id => data.a.find(x => x.id === id);
-async function save(x, message = 'Saved') {
+async function save(x, message = 'Saved', undoKey = '') {
     const scroll = $('.scroll') || $('.board');
     const position = [scroll?.scrollLeft || 0, scroll?.scrollTop || 0];
     await api('save', x);
     dialog.close();
     await refresh();
     ($('.scroll') || $('.board'))?.scrollTo(...position);
-    toast(message);
+    toast(message, undoKey);
 }
 async function edit(x = {}) {
     const events = x.id ? await api('history', { id: x.id }) : [];
     modal(x.id ? 'Application details' : 'Add application', `<form><div class="grid">${Object.entries(data.fields).filter(([k]) => !['archived', 'updated', 'flags', 'recordKey', 'tasks'].includes(k)).map(([k, t]) => {
         const v = h(x[k]);
-        return `<label class="${k === 'notes' ? 'wide' : ''}">${t}${k === 'notes' ? `<textarea name="notes">${v}</textarea>` : k === 'stage' ? `<select name="stage">${opt([...new Set([...data.stages, x.stage || 'Saved'])], x.stage)}</select>` : `<input name="${k}" type="${['applied', 'review'].includes(k) ? 'date' : 'text'}" value="${v}">`}</label>`;
-    }).join('')}</div><h2>Additional tasks</h2><div id="tasks">${JSON.parse(x.tasks || '[]').map(taskEditor).join('')}</div><div class="row">${btn('newTask','Add task')} ${btn('today','Applied today')}</div><div class="row"><button class="primary">Save application</button>${x.id ? btn('archive', x.archived ? 'Restore' : 'Archive', x.id) + btn('undo', 'Undo last edit', x.id) : ''}</div></form>${x.id ? `<p>${task(x)} ${h(x.flag)} · ${link(x, 'posting')} · ${link(x, 'source')}</p><h2>History</h2>` : ''}${events.map(e => `<details><summary>${h(JSON.parse(e.after).stage)} · ${h(new Date(e.at).toLocaleString())}</summary><pre>${h(JSON.stringify(JSON.parse(e.after), null, 2))}</pre></details>`).join('')}`);
+        return `<label class="${k === 'notes' ? 'wide' : ''}">${t}${k === 'notes' ? `<textarea name="notes">${v}</textarea>` : k === 'stage' ? `<select name="stage">${opt([...new Set([...selectableStages(), x.stage || 'Saved'])], x.stage)}</select>` : `<input name="${k}" type="${['applied', 'review'].includes(k) ? 'date' : 'text'}" value="${v}">`}</label>`;
+    }).join('')}</div><h2>Additional tasks</h2><div id="tasks">${JSON.parse(x.tasks || '[]').map(taskEditor).join('')}</div><div class="row">${btn('newTask','Add task')} ${btn('today','Applied today')}${dismissButton(x)}</div><div class="row"><button class="primary">Save application</button>${x.id ? btn('archive', x.archived ? 'Restore' : 'Archive', x.id) + btn('undo', 'Undo last edit', x.id) : ''}</div></form>${x.id ? `<p>${task(x)} ${h(x.flag)} · ${link(x, 'posting')} · ${link(x, 'source')}</p><h2>History</h2>` : ''}${events.map(e => `<details><summary>${h(JSON.parse(e.after).stage)} · ${h(new Date(e.at).toLocaleString())}</summary><pre>${h(JSON.stringify(JSON.parse(e.after), null, 2))}</pre></details>`).join('')}`);
     $('form').onsubmit = async (e) => {
         e.preventDefault();
         try {
@@ -299,6 +310,16 @@ async function act(a, id) {
         case 'density': return document.body.classList.toggle('compact');
         case 'page': return go(+id);
         case 'filter': return go(1, id === 'Tracked' ? '' : id);
+        case 'dismiss':
+            if (!canApply(x) || (dialog.open && dirty && !confirm('Discard unsaved changes and archive this job?'))) return;
+            return save({ id, rev: x.rev, stage: 'Not interested' },
+                `${x.company || x.role} moved to Archive`, `${id}:${x.rev + 1}`);
+        case 'undoDismiss': {
+            const [key, rev] = id.split(':');
+            await api('undo', { id: key, rev: Number(rev) });
+            await refresh();
+            return toast('Job restored');
+        }
         case 'markApplied':
             if (!canApply(x)) return;
             return save({ id, rev: x.rev, stage: 'Applied', applied: new Date().toLocaleDateString('sv-SE'), next: '', review: '' },
@@ -363,6 +384,8 @@ async function act(a, id) {
         case 'archive':
             if (dirty && !confirm('Discard unsaved changes?'))
                 return;
+            if (x.archived && x.stage === 'Not interested')
+                return save({ id, rev: x.rev, archived: '', stage: 'Saved' }, 'Job restored to the review queue');
             return save({ id, rev: x.rev, archived: x.archived ? '' : 'yes' });
         case 'undo':
             if (dirty && !confirm('Discard unsaved changes?'))
@@ -373,7 +396,7 @@ async function act(a, id) {
         case 'done': return save({ id, rev: x.rev, next: '', review: '', stage: x.stage === 'Assessment' ? 'Assessment done' : x.stage });
         case 'backup': return toast('Created ' + await api('backup'));
         case 'check': {
-            modal('Check before applying', `<p>Have I already applied to this job? Search by posting URL, employer and position, or employer and job ID. This checks all history, including archives, without adding or changing records.</p><form id="history-check"><label>Job posting URL<input name="postingUrl" type="url" placeholder="https://jobs.example.com/position/123"></label><div class="grid"><label>Employer<input name="company" placeholder="Example Company"></label><label>Position<input name="role" placeholder="Software Engineer"></label></div><label>Job or requisition ID<input name="job" placeholder="For example, REQ-123"></label><p class="hint">Job IDs can repeat across employers. Include the employer when possible. A URL-only search does not fetch the job page or identify similar titles.</p><button class="primary">Search my history</button></form><details><summary>Check several job URLs</summary><label>Job URLs, one per line<textarea id="check-urls" placeholder="https://jobs.example.com/position/123&#10;https://jobs.example.com/position/456"></textarea></label>${btn('checkUrls', 'Check these URLs')}</details><details><summary>What do the results mean?</summary><p><strong>Previously applied:</strong> an exact posting or employer + job ID matches a submitted record.<br><strong>Already tracked:</strong> an exact match exists as Saved, Draft or Verify without an applied date.<br><strong>Possible match:</strong> similar details need your review.<br><strong>Same employer, different role:</strong> employer history alone does not prove a prior submission.<br><strong>No match found:</strong> try other details before deciding.</p></details><div id="results" aria-live="polite"></div>`);
+            modal('Check before applying', `<p>Have I already applied to this job? Search by posting URL, employer and position, or employer and job ID. This checks all history, including archives, without adding or changing records.</p><form id="history-check"><label>Job posting URL<input name="postingUrl" type="url" placeholder="https://jobs.example.com/position/123"></label><div class="grid"><label>Employer<input name="company" placeholder="Example Company"></label><label>Position<input name="role" placeholder="Software Engineer"></label></div><label>Job or requisition ID<input name="job" placeholder="For example, REQ-123"></label><p class="hint">Job IDs can repeat across employers. Include the employer when possible. A URL-only search does not fetch the job page or identify similar titles.</p><button class="primary">Search my history</button></form><details><summary>Check several job URLs</summary><label>Job URLs, one per line<textarea id="check-urls" placeholder="https://jobs.example.com/position/123&#10;https://jobs.example.com/position/456"></textarea></label>${btn('checkUrls', 'Check these URLs')}</details><details><summary>What do the results mean?</summary><p><strong>Previously applied:</strong> an exact posting or employer + job ID matches a submitted record.<br><strong>Already tracked:</strong> a saved lead, draft or job awaiting verification. <strong>Not interested:</strong> you passed on this job without applying.<br><strong>Possible match:</strong> similar details need your review.<br><strong>Same employer, different role:</strong> employer history alone does not prove a prior submission.<br><strong>No match found:</strong> try other details before deciding.</p></details><div id="results" aria-live="polite"></div>`);
             $('form').onsubmit = async e => {
                 e.preventDefault();
                 try {

@@ -83,6 +83,12 @@ function normalize(o) {
         }
     requireOK(lower(x.company) || lower(x.role), 'Employer or position required');
     x.stage ||= 'Saved';
+    if (x.stage === 'Not interested') {
+        requireOK(!x.applied, 'Only unsubmitted jobs can be marked not interested.');
+        x.archived = 'yes';
+        x.next = '';
+        x.review = '';
+    }
     return x;
 }
 function read(r) { return { id: r.id, rev: r.rev, ...JSON.parse(r.data) }; }

@@ -16,7 +16,7 @@ function call(cmd, p = {}, args = [], fail = false) {
 try {
     assert.equal(call('summary', {}, ['--init']).total, 0);
     const stages = call('list').stages;
-    const sheet = X.utils.aoa_to_sheet([['Summary'], [], [], [], [], [], ['Employer', 'Position', 'Job ID', 'Stage', 'Applied on', 'Posting', 'Review on', 'Notes'], ...stages.map((s, i) => ['Sample Works', 'Tester ' + i, String(i).padStart(3, '0'), s, 45000, 'Open job', s === 'Rejected' || s === 'Applied' ? new Date().toLocaleDateString('sv-SE') : '', '=1+1'])]);
+    const sheet = X.utils.aoa_to_sheet([['Summary'], [], [], [], [], [], ['Employer', 'Position', 'Job ID', 'Stage', 'Applied on', 'Posting', 'Review on', 'Notes'], ...stages.map((s, i) => ['Sample Works', 'Tester ' + i, String(i).padStart(3, '0'), s, s === 'Not interested' ? '' : 45000, 'Open job', s === 'Rejected' || s === 'Applied' ? new Date().toLocaleDateString('sv-SE') : '', '=1+1'])]);
     sheet.F8.l = { Target: 'https://jobs.lever.co/example/abc/apply?utm_source=test' };
     sheet.A30 = { f: '""', t: 's', v: '' };
     sheet['!ref'] = 'A1:H30';
@@ -25,7 +25,7 @@ try {
     const p = { xlsx: X.write(book, { type: 'base64', bookType: 'xlsx' }) };
     const apply = p => call('batch', { ...p, apply: call('batch', p).token });
     assert.equal(call('batch', {...p,mapping:{7:'contact'}}).rows[0].x.contact,'=1+1');
-    assert.equal(apply(p).add, 14);
+    assert.equal(apply(p).add, stages.length);
     assert.equal(call('batch', p).add, 0);
     assert.deepEqual(call('due').map(row=>row.stage).sort(), ['Applied','Assessment','Saved','Verify']);
     const row = call('search', { q: 'Tester 0' })[0];
@@ -58,9 +58,13 @@ try {
     const xlsx = fs.readFileSync(path.join(home, fs.readdirSync(home).find(x => x.endsWith('.xlsx')))).toString('base64');
     home = path.join(tmp, 'second');
     call('summary', {}, ['--init']);
-    assert.equal(apply({ xlsx }).add, 14);
+    assert.equal(apply({ xlsx }).add, stages.length);
     assert.deepEqual(call('search', { q: 'Tester 0' })[0].postingUrl, row.postingUrl);
     assert.equal(call('search', { q: 'Tester 0' })[0].notes, '=1+1');
+    const passed = call('search', { q: 'Not interested' })[0];
+    assert.equal(passed.archived, 'yes');
+    assert.equal(passed.applied, '');
+    call('save', { id: row.id, rev: 1, stage: 'Not interested' }, [], true);
     const assessment = call('due').find(r => r.stage === 'Assessment');
     const tasks = JSON.stringify([{title:'Follow up',date:'',done:false}]);
     call('save', {id:assessment.id,rev:assessment.rev,tasks,review:'2030-01-01'});
@@ -81,7 +85,7 @@ try {
     assert.equal(apply({ rows }).add, 9990);
     console.timeEnd('bulk preview and apply');
     console.time('summary');
-    assert.equal(call('summary').total, 10014);
+    assert.equal(call('summary').total, 10000 + stages.length);
     console.timeEnd('summary');
     console.time('search');
     const found = call('search', { q: 'Example 9999' })[0];

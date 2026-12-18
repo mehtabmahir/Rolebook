@@ -1,9 +1,10 @@
 import { lower } from './fields.js';
-const submitted = row => Boolean(row.applied || !['Saved','Draft','Verify'].includes(row.stage));
+const submitted = row => Boolean(row.applied || !['Saved','Draft','Verify','Not interested'].includes(row.stage));
 export function matchLabel(match) {
     if (!match) return 'No match found';
     if (match.rank === 1) return 'Same employer, different role';
     if (match.rank === 2) return 'Possible match — review details';
+    if (match.stage === 'Not interested' && !match.applied) return 'Not interested — not submitted';
     return submitted(match) ? 'Previously applied' : 'Already tracked — not submitted';
 }
 function related(left, right) {

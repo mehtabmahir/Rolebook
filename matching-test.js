@@ -23,3 +23,5 @@ assert.equal(matchLabel({rank:3,stage:'Verify',applied:''}),'Already tracked —
 assert.equal(matchLabel({rank:3,stage:'Rejected',applied:''}),'Previously applied');
 assert.equal(matchLabel({rank:3,stage:'Draft',applied:'2026-01-01'}),'Previously applied');
 assert.equal(matchLabel({rank:2,stage:'Applied'}),'Possible match — review details');
+assert.equal(matchLabel({rank:3,stage:'Not interested',applied:''}),'Not interested — not submitted');
+assert.equal(matches({company:'Example',job:'001'},[{...history[0],stage:'Not interested'}, ...history])[0].stage,'Rejected');

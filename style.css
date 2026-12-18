@@ -203,5 +203,8 @@ thead th{z-index:1}
  aside{background:#112328}
  dialog::backdrop{background:#030609a6}
 }
-[data-act="markApplied"]{padding:6px 10px;font-size:13px}
-.record [data-act="markApplied"],article [data-act="markApplied"]{margin-top:6px}
+[data-act="markApplied"],[data-act="dismiss"]{padding:6px 10px;font-size:13px}
+:is(.record,article) :is([data-act="markApplied"],[data-act="dismiss"]){margin-top:6px;width:100%}
+output{max-width:calc(100vw - 40px);z-index:5;overflow-wrap:anywhere}
+output button{margin-left:12px;background:transparent;color:white;padding:4px 10px}
+output button:hover{background:#315a50}

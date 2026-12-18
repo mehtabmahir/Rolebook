@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'role-client-'));
 const nodes = new Map();
 const element = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { value: '', showModal() { this.open = true; }, close() { this.open = false; }, scrollTo() {} });
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', insertAdjacentHTML(where, html) { this.innerHTML = html; }, showModal() { this.open = true; }, close() { this.open = false; }, scrollTo() {} });
     return nodes.get(selector);
 };
 globalThis.document = { querySelector: element };
@@ -189,6 +189,45 @@ try {
     assert.equal(updated.notes, 'Keep this');
     assert.equal(updated.postingUrl, 'https://example.com/test');
     assert.doesNotMatch(element('section').innerHTML, /Quick Apply/);
+    const tasks = JSON.stringify([{ title: 'Check route', date: '', done: false }]);
+    const skip = call('save', { company: 'Optional Job', stage: 'Verify', review: '2025-01-01',
+        next: 'Review terms', postingUrl: 'https://example.com/optional', notes: 'Keep', tasks });
+    poll();
+    await settle();
+    for (const page of ['0','1','2','3']) {
+        await click('page', page);
+        const markup = element('section').innerHTML;
+        assert.ok(markup.includes('data-act="dismiss" data-id="' + skip + '">Not interested'));
+        assert.ok(!markup.includes('data-act="dismiss" data-id="' + leadId + '"'));
+    }
+    await click('open', skip);
+    assert.match(element('dialog').innerHTML, />Not interested<\/button>/);
+    await click('dismiss', skip);
+    assert.doesNotMatch(element('section').innerHTML, /Optional Job|Check route/);
+    const saved = () => call('search', { q: 'Optional Job' })[0];
+    const dismissed = saved();
+    assert.equal(dismissed.stage, 'Not interested');
+    assert.equal(dismissed.archived, 'yes');
+    assert.equal(dismissed.applied + dismissed.next + dismissed.review, '');
+    assert.equal(dismissed.notes, 'Keep');
+    assert.equal(dismissed.tasks, tasks);
+    assert.equal(dismissed.postingUrl, 'https://example.com/optional');
+    assert.ok(!call('workflow').some(item => item.recordId === skip));
+    assert.ok(element('output').innerHTML.includes(skip + ':2'));
+    await click('undoDismiss', skip + ':2');
+    assert.equal(saved().stage, 'Verify');
+    assert.equal(saved().review, '2025-01-01');
+    assert.match(element('section').innerHTML, /Check route/);
+    await click('dismiss', skip);
+    await click('page', '5');
+    await change('filter', 'Not interested');
+    assert.match(element('section').innerHTML, /Optional Job/);
+    assert.doesNotMatch(element('section').innerHTML, /data-act="dismiss"/);
+    await click('open', skip);
+    await click('archive', skip);
+    assert.equal(saved().stage, 'Saved');
+    assert.equal(saved().archived, '');
+    assert.equal(call('workflow').filter(item => item.recordId === skip).length, 2);
     console.log('Client grouping, filters, dashboard and board tests passed');
 } finally {
     fs.rmSync(home, { recursive: true, force: true });
